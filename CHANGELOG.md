@@ -6,6 +6,38 @@ Todas as mudanças relevantes do portal são registradas aqui. O formato segue
 `config.settings.VERSAO_PORTAL_PADRAO` (ou `TOTALE_VERSAO` em secrets/ambiente);
 README, Design System e rodapé leem o mesmo valor.
 
+## [3.8.1] - 2026-12-08
+
+### Corrigido
+- **Portal não abria em nenhuma página.** O mapa de navegação
+  (`config/navegacao.py`) registrava `pages/diario_bordo.py`, mas o arquivo não
+  existia no repositório: `st.Page` levantava `StreamlitPageNotFoundError` ao
+  montar o menu, o entrypoint caía no tratador de exceções e o usuário via
+  apenas "Ocorreu um erro inesperado ao carregar a página" na própria Home.
+  A página foi reescrita e voltou a compor o menu.
+- **Diário de Bordo (reconstruído)** em `pages/diario_bordo.py`, com três abas:
+  - **Painel executivo** — leitura da planilha externa `lista_de_presenca`
+    (ATIVO, FALTA, ATESTADO, outras situações e pendências) por mês, monitor,
+    base e técnico, com donut, rankings por Monitor/Base, alerta de
+    faltas/atestados e Excel executivo;
+  - **Preencher presença do dia** — chamada gravada célula a célula na planilha
+    externa (`services.presenca_planilha`), com U.N./monitor/busca, período
+    opcional, "somente pendentes", exportação do recorte e fechamento
+    auditável em `fechamentos_presenca` (`services.presenca_operacoes`);
+  - **Ocorrências** — lançamento e histórico de faltas, atestados, suspensões e
+    afastamentos na aba `diario_de_bordo` (`services.diario_bordo`), com
+    filtros e marcação de "Resolvido".
+- `services.presenca_operacoes.fechar_chamada` passou a tratar login que saiu
+  do recorte remoto entre a conferência e o fechamento (mensagem clara em vez
+  de `KeyError`).
+- Ruff: bloco de import das exceções internas do Streamlit em
+  `streamlit_app.py` reorganizado (I001) — o CI de qualidade voltou a passar.
+
+### Alterado
+- A antiga página "Lista de Presença" saiu do README: chamada e painel
+  executivo vivem no **Diário de Bordo**, que é a única entrada de frequência
+  no menu.
+
 ## [3.8.0] - 2026-11-17
 
 ### Adicionado

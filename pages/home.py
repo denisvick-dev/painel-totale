@@ -3,8 +3,9 @@ pages/home.py
 =============
 Home — Portal TOTALE de Inteligência Operacional
 
-Versão: 3.8.0 (frescor global, tabelas transparentes e dashboard de
-Produtividade & Contratos)
+Versão: 3.8.1 (Diário de Bordo restaurado: painel executivo, chamada diária na
+planilha externa e ocorrências · frescor global, tabelas transparentes e
+dashboard de Produtividade & Contratos)
 Autor: TOTALE Tecnologia
 
 Evoluções desta versão:

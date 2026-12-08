@@ -1,4 +1,4 @@
-# 🎨 Design System TOTALE — v3.8.0
+# 🎨 Design System TOTALE — v3.8.1
 
 Guia de uso dos componentes de interface e da camada de desempenho do Painel
 TOTALE. Tudo aqui já está instalado e testado; **prefira estas funções a escrever
@@ -177,7 +177,7 @@ with painel("Prévia dos dados", altura=260):  # altura controlada, com scroll
 with render_barra_acoes():
     st.download_button("Exportar CSV", dados, "producao.csv")
 
-render_rodape_pagina(versao="3.8.0", ambiente="produção")
+render_rodape_pagina(versao="3.8.1", ambiente="produção")
 ```
 
 Detalhes que evitam bugs:

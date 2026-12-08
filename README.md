@@ -56,7 +56,6 @@ São **20 painéis** organizados em seis áreas. A fonte única é
 | 🎯 | **Metas Operacionais** | Atingimento de metas por equipe, com folga e ritmo necessário. |
 | 🧮 | **Indicadores** | Painel consolidado de indicadores por período, base e categoria. |
 | 📆 | **Prévia Diária** | Fechamento do dia para a diretoria: O.S., consultivo, quebras e equipe. |
-| 🗓️ | **Lista de Presença** | Controle de faltas, folgas, férias e afastamentos do quadro. |
 | 🧾 | **Produtividade · Contratos & Consultivos** | Visão unificada de O.S., contratos atendidos e consultivos por projeto e supervisor ([briefing](docs/BRIEFING_VISAO_OPERACIONAL.md)). |
 
 ### 🗺️ Rotas & Campo
@@ -78,7 +77,7 @@ São **20 painéis** organizados em seis áreas. A fonte única é
 | | Painel | O que faz |
 |---|---|---|
 | 👷 | **Gestão de Ativos** | Cadastro de técnicos, bases e monitores (com trilha de auditoria). |
-| 📓 | **Diário de Bordo** | Registro e acompanhamento de faltas, atestados, suspensões e afastamentos (controle de frequência no Google Sheets). |
+| 📓 | **Diário de Bordo** | Frequência da operação: painel executivo da `lista_de_presenca`, chamada do dia gravada célula a célula e registro de faltas, atestados, suspensões e afastamentos (`diario_de_bordo`). |
 
 ### 🧰 Utilitários
 | | Painel | O que faz |
@@ -103,9 +102,9 @@ São **20 painéis** organizados em seis áreas. A fonte única é
 - **Histórico na planilha**: ao sincronizar, grava `Historico_OS`, `Historico_Consultivo`, `Config_Equipe`, `Historico_Equipe` e `Previas_Diarias`, permitindo reabrir qualquer prévia anterior
 - **Apresentação fiel à diretoria**: tabela de 33 colunas com totais ponderados e detalhamento por base/supervisor, além do download da ANIEL tratada
 
-### 🎛️ Design System & Desempenho (v3.8.0)
+### 🎛️ Design System & Desempenho (v3.8.1)
 
-Versão atual: **3.8.0** — veja [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) para o guia de uso dos componentes.
+Versão atual: **3.8.1** — veja [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) para o guia de uso dos componentes.
 
 - **Cartões de KPI avançados** (`components/kpi_cards.py`): variação D-1/W-1 com seta e cor semântica, sparkline SVG inline, barra de progresso contra meta, ícone Material, 6 temas e 3 densidades. `render_metric` é *drop-in replacement* de `st.metric` (nenhuma página usa mais o widget nativo)
 - **Fábrica de gráficos minimalista** (`components/graficos.py`): 24 tipos (`criar_grafico("linha"|"ranking"|"cascata"|"gauge"|…)`) sobre Plotly Express com o tema `totale_min` — sem chrome, grade só no eixo Y, legenda horizontal e menu enxuto. A fábrica nunca levanta exceção: dado inválido vira figura com aviso

@@ -160,9 +160,18 @@ def fechar_chamada(detalhes, dia, responsavel, confirmar_pendencias, fonte_grade
         else:
             _, remoto = _ler_controle(planilha)
         from services.lista_presenca import montar_lista_presenca
+        if "Login" not in detalhes.columns or dia not in detalhes.columns:
+            raise ValueError("O recorte da chamada não tem login e dia para conferir o fechamento.")
         atual = montar_lista_presenca(remoto, detalhes, dia, dia).set_index("Login")
         for _, pessoa in detalhes.iterrows():
-            if pessoa[dia] != atual.at[pessoa["Login"], dia]:
+            # ``get`` cobre pessoa que saiu do cadastro remoto entre a conferência
+            # e o fechamento: sem par remoto não há como confirmar a marcação.
+            remoto_dia = atual[dia].get(pessoa["Login"])
+            if remoto_dia is None:
+                raise ValueError(
+                    f"O login {pessoa['Login']} não está mais na lista remota. Atualize antes de fechar."
+                )
+            if pessoa[dia] != remoto_dia:
                 raise ValueError("A lista remota mudou ou tem marcações não sincronizadas. Atualize antes de fechar.")
         evento = {"ID": uuid.uuid4().hex, "Data": dia.isoformat(), "Responsável": responsavel.strip(),
                   "Horário": datetime.now().isoformat(timespec="seconds"),

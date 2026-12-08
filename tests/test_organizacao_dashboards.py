@@ -328,3 +328,22 @@ def test_pagina_visao_geral_existe_e_usa_o_mapa() -> None:
     assert "config.navegacao" in codigo
     assert "grupos_ordenados" in codigo
     assert "paginas_do_grupo" in codigo
+
+
+def test_toda_pagina_do_mapa_existe_no_disco() -> None:
+    """O erro do portal (#ref) era ``pages/<arquivo>`` ausente do repositório.
+
+    ``config/navegacao.py`` registrava ``pages/diario_bordo.py`` depois que o
+    arquivo foi removido: ``st.Page`` levantava ``StreamlitPageNotFoundError`` ao
+    montar o menu, o entrypoint caía no tratador de exceções e nenhuma página
+    abria. A guarda confere o caminho de cada ``PaginaPortal`` antes do deploy.
+    """
+    ausentes = [
+        pagina.caminho
+        for pagina in PAGINAS
+        if not (RAIZ / pagina.caminho).is_file()
+    ]
+    assert not ausentes, (
+        f"Páginas no mapa de navegação sem arquivo em pages/ (o menu quebra no "
+        f"runtime): {ausentes}"
+    )
