@@ -78,7 +78,7 @@ São **20 painéis** organizados em seis áreas. A fonte única é
 | | Painel | O que faz |
 |---|---|---|
 | 👷 | **Gestão de Ativos** | Cadastro de técnicos, bases e monitores (com trilha de auditoria). |
-| 📓 | **Diário de Bordo** | Registro e histórico de ocorrências operacionais do dia (log de campo no Google Sheets). |
+| 📓 | **Diário de Bordo** | Registro e acompanhamento de faltas, atestados, suspensões e afastamentos (controle de frequência no Google Sheets). |
 
 ### 🧰 Utilitários
 | | Painel | O que faz |

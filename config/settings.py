@@ -35,8 +35,9 @@ _DEFAULT_DRIVE_ID_INDICADORES = "1k6NrvdZzdSV_sGOQkMKIssEhh7p7wyO0"
 _DEFAULT_SHEET_ID_PREVIA = "1bF7cQaoEkj-UuKCGmJ4PThoy-CdSPlVg8i3XEB6cu58"
 # Planilha externa da Lista de Presença (RE, Login, Técnico, Monitor, U.N., Base, dias).
 _DEFAULT_SHEET_ID_PRESENCA = "1cczU9zFmfylM7NnG-RR07wJXMIReUdxZU-GXqS4CMw8"
-# Planilha do Diário de Bordo (log de ocorrências operacionais do dia).
-_DEFAULT_SHEET_ID_DIARIO = ""
+# Planilha do Diário de Bordo (log de faltas, atestados e afastamentos).
+# Padrão: a mesma planilha de presença/ausência da operação.
+_DEFAULT_SHEET_ID_DIARIO = "1cczU9zFmfylM7NnG-RR07wJXMIReUdxZU-GXqS4CMw8"
 
 
 def obter_secret(chave: str, default: str = "") -> str:

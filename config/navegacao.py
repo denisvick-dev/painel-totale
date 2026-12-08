@@ -252,7 +252,7 @@ PAGINAS: tuple[PaginaPortal, ...] = (
         titulo="Diário de Bordo",
         icone="📓",
         grupo=GRUPO_CADASTROS,
-        descricao="Registro e histórico de ocorrências operacionais do dia (log de campo).",
+        descricao="Registro de faltas, atestados, suspensões e afastamentos (controle de frequência).",
     ),
     # ── Utilitários ──────────────────────────────────────────────────────
     PaginaPortal(

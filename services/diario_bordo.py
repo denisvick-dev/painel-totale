@@ -2,17 +2,18 @@
 services/diario_bordo.py
 =======================
 Camada de dados do **Diário de Bordo** — leitura e escrita na planilha do
-Google Sheets que guarda as ocorrências operacionais do dia.
+Google Sheets que guarda o controle de frequência (faltas, atestados,
+suspensões, licenças e demais afastamentos da operação).
 
-Versão: 1.0.0
+Versão: 1.1.0
 Autor: TOTALE Tecnologia
 
 Motivo deste módulo
 -------------------
-O Diário de Bordo é um log operacional: cada lançamento (texto, base,
-responsável, categoria, prioridade, situação e ocorrência) é gravado em uma
-planilha corporativa compartilhada, de onde a página também relê o histórico.
-Centralizar aqui a conversa com o Google Sheets evita que a página
+O Diário de Bordo é o registro de campo da frequência: cada lançamento
+(técnico, base, tipo de ocorrência, período, situação e observações) é gravado
+em uma planilha corporativa compartilhada, de onde a página também relê o
+histórico. Centralizar aqui a conversa com o Google Sheets evita que a página
 reimplemente a autenticação gspread e mantém as regras de sanitização ( Formula
 Injection ) num só lugar — exatamente como ``services/gestao_ativos`` já faz com
 a base de ativos.
@@ -40,7 +41,7 @@ from config.settings import obter_sheet_id_diario
 
 logger = logging.getLogger(__name__)
 
-VERSAO_DIARIO_DADOS = "1.0.0"
+VERSAO_DIARIO_DADOS = "1.1.0"
 
 #: Aba de destino na planilha do Diário de Bordo.
 SHEET_ABA_DIARIO = "diario_de_bordo"
@@ -49,26 +50,28 @@ SHEET_ABA_DIARIO = "diario_de_bordo"
 COLUNAS_DIARIO: tuple[str, ...] = (
     "ID",
     "Data/Hora",
+    "Técnico",
     "Base",
-    "Responsável",
-    "Categoria",
-    "Prioridade",
+    "Tipo",
+    "Data Início",
+    "Data Fim",
     "Situação",
-    "Ocorrência",
+    "Responsável",
+    "Observações",
     "Atualizado em",
 )
 
 #: Valores de domínio usados nos formulários da página.
-CATEGORIAS_PADRAO: tuple[str, ...] = (
-    "Operacional",
-    "Manutenção",
-    "Logística",
-    "Segurança",
-    "Comercial",
+TIPOS_PADRAO: tuple[str, ...] = (
+    "Falta",
+    "Falta Justificada",
+    "Atestado",
+    "Suspensão",
+    "Licença",
+    "Férias",
     "Outros",
 )
-PRIORIDADES_PADRAO: tuple[str, ...] = ("Baixa", "Média", "Alta", "Crítica")
-SITUACOES_PADRAO: tuple[str, ...] = ("Aberto", "Em andamento", "Resolvido")
+SITUACOES_PADRAO: tuple[str, ...] = ("Aberto", "Em análise", "Resolvido")
 
 #: Bases sugeridas quando não há histórico para deduzir.
 BASES_COMUNS: tuple[str, ...] = (
@@ -219,20 +222,32 @@ def bases_sugeridas(df: pd.DataFrame) -> list[str]:
     return sorted({*conhecidas, *BASES_COMUNS})
 
 
+def tecnicos_sugeridos(df: pd.DataFrame) -> list[str]:
+    """Técnicos para o ``selectbox``: os já usados no histórico (mais recentes primeiro)."""
+    if df is None or "Técnico" not in df.columns:
+        return []
+    return [t for t in df["Técnico"].astype(str).str.strip().tolist() if t]
+
+
 # ====================================================
 # 📝 BLOCO 4: ESCRITA
 # ====================================================
 def registrar_ocorrencia(
     *,
     data_hora: str,
+    tecnico: str,
     base: str,
-    responsavel: str,
-    categoria: str,
-    prioridade: str,
+    tipo: str,
+    data_inicio: str,
+    data_fim: str,
     situacao: str,
-    ocorrencia: str,
+    responsavel: str,
+    observacoes: str,
 ) -> tuple[bool, str | None]:
-    """Grava um novo lançamento no Diário. Devolve ``(sucesso, erro)``."""
+    """Grava um novo lançamento (falta/atestado/suspensão/...) no Diário.
+
+    Devolve ``(sucesso, erro)``.
+    """
     try:
         ws = _obter_aba()
         if not ws.get_all_values():
@@ -241,12 +256,14 @@ def registrar_ocorrencia(
         linha = [
             gerar_id(),
             _sanitizar_celula(data_hora) or agora.strftime("%d/%m/%Y %H:%M"),
+            _sanitizar_celula(tecnico),
             _sanitizar_celula(base),
-            _sanitizar_celula(responsavel),
-            _sanitizar_celula(categoria),
-            _sanitizar_celula(prioridade),
+            _sanitizar_celula(tipo),
+            _sanitizar_celula(data_inicio),
+            _sanitizar_celula(data_fim),
             _sanitizar_celula(situacao),
-            _sanitizar_celula(ocorrencia),
+            _sanitizar_celula(responsavel),
+            _sanitizar_celula(observacoes),
             agora.strftime("%d/%m/%Y %H:%M"),
         ]
         ws.append_row(linha, value_input_option="RAW")
@@ -290,14 +307,14 @@ def atualizar_situacao(id_registro: str, nova_situacao: str) -> tuple[bool, str 
 __all__ = [
     "BASES_COMUNS",
     "COLUNAS_DIARIO",
-    "CATEGORIAS_PADRAO",
-    "PRIORIDADES_PADRAO",
     "SHEET_ABA_DIARIO",
     "SITUACOES_PADRAO",
+    "TIPOS_PADRAO",
     "VERSAO_DIARIO_DADOS",
     "atualizar_situacao",
     "bases_sugeridas",
     "gerar_id",
     "ler_registros",
     "registrar_ocorrencia",
+    "tecnicos_sugeridos",
 ]

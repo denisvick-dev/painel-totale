@@ -1,12 +1,12 @@
 """
 diario_bordo.py
 ===============
-Diário de Bordo — log operacional de ocorrências do dia (v1.0.0)
+Diário de Bordo — controle de frequência (faltas, atestados, suspensões…) (v1.1.0)
 
-O Diário de Bordo é o registro de campo da operação: técnicos e supervisores
-lançam ocorrências (texto, base, responsável, categoria, prioridade e situação)
-diretamente em uma planilha do Google Sheets, e o painel relê o histórico para
-filtragem, acompanhamento e exportação.
+O Diário de Bordo é o registro de campo da frequência da operação: supervisores e
+RH lançam afastamentos (técnico, base, tipo de ocorrência, período, situação e
+observações) diretamente em uma planilha do Google Sheets, e o painel relê o
+histórico para filtragem, acompanhamento e exportação.
 
 Estrutura (padrão de dashboard v3.7.0):
 1. Registrar Ocorrência — formulário que grava na planilha;
@@ -22,7 +22,7 @@ estão configuradas — a tela continua utilizável para diagnóstico.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
@@ -34,15 +34,11 @@ from components.kpi_cards import render_metric
 from components.layout_pagina import render_chips, secao
 from config.settings import URL_DIARIO_EDIT, obter_sheet_id_diario
 from services import diario_bordo as svc
-from services.diario_bordo import (
-    CATEGORIAS_PADRAO,
-    PRIORIDADES_PADRAO,
-    SITUACOES_PADRAO,
-)
+from services.diario_bordo import SITUACOES_PADRAO, TIPOS_PADRAO
 
 logger = logging.getLogger(__name__)
 
-VERSAO = "1.0.0"
+VERSAO = "1.1.0"
 
 #: Seções ancoradas do sumário (títulos usados em ``secao()``).
 SECOES_PAGINA: tuple[str, ...] = (
@@ -59,9 +55,9 @@ _OPCAO_OUTRA_BASE = "➕ Outra base (informar)"
 # 🧰 BLOCO 1: HELPERS DE DATAS E FILTROS (puros)
 # ====================================================
 def _parsear_data(valor: Any) -> datetime | None:
-    """Interpreta ``dd/mm/yyyy HH:MM`` (ou variações) em ``datetime``; ``None`` se inválido."""
+    """Interpreta ``dd/mm/yyyy`` (ou ``dd/mm/yyyy HH:MM``) em ``datetime``; ``None`` se inválido."""
     texto = str(valor).strip()
-    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y"):
+    for fmt in ("%d/%m/%Y", "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"):
         try:
             return datetime.strptime(texto, fmt)
         except ValueError:
@@ -70,10 +66,13 @@ def _parsear_data(valor: Any) -> datetime | None:
 
 
 def _ordenar_por_data(df: pd.DataFrame) -> pd.DataFrame:
-    """Ordena o histórico por data/hora decrescente (mais recente primeiro)."""
-    if df is None or df.empty or "Data/Hora" not in df.columns:
+    """Ordena pelo início do afastamento (ou lançamento) de forma decrescente."""
+    if df is None or df.empty:
         return df
-    chave = df["Data/Hora"].map(_parsear_data)
+    coluna = "Data Início" if "Data Início" in df.columns else "Data/Hora"
+    if coluna not in df.columns:
+        return df
+    chave = df[coluna].map(_parsear_data)
     return (
         df.assign(_ordem=chave)
         .sort_values("_ordem", ascending=False, na_position="last")
@@ -85,10 +84,10 @@ def _ordenar_por_data(df: pd.DataFrame) -> pd.DataFrame:
 def _aplicar_filtros(
     df: pd.DataFrame,
     *,
+    tecnicos: list[str],
     bases: list[str],
-    categorias: list[str],
+    tipos: list[str],
     situacoes: list[str],
-    responsaveis: list[str],
     inicio,
     fim,
     termo: str,
@@ -97,17 +96,21 @@ def _aplicar_filtros(
     if df is None or df.empty:
         return df
 
+    if tecnicos:
+        df = df[df["Técnico"].astype(str).str.upper().isin([t.upper() for t in tecnicos])]
     if bases:
         df = df[df["Base"].astype(str).str.upper().isin([b.upper() for b in bases])]
-    if categorias:
-        df = df[df["Categoria"].astype(str).str.upper().isin([c.upper() for c in categorias])]
+    if tipos:
+        df = df[df["Tipo"].astype(str).str.upper().isin([t.upper() for t in tipos])]
     if situacoes:
         df = df[df["Situação"].astype(str).str.upper().isin([s.upper() for s in situacoes])]
-    if responsaveis:
-        df = df[df["Responsável"].astype(str).str.upper().isin([r.upper() for r in responsaveis])]
 
     if inicio is not None or fim is not None:
-        datas = df["Data/Hora"].map(_parsear_data)
+        datas = (
+            df["Data Início"].map(_parsear_data)
+            if "Data Início" in df.columns
+            else pd.Series([None] * len(df))
+        )
         if inicio is not None:
             df = df[datas >= datetime.combine(inicio, datetime.min.time())]
         if fim is not None:
@@ -116,8 +119,8 @@ def _aplicar_filtros(
     if termo:
         padrao = str(termo).strip().lower()
         mascara = (
-            df["Ocorrência"].astype(str).str.lower().str.contains(padrao, na=False)
-            | df["Responsável"].astype(str).str.lower().str.contains(padrao, na=False)
+            df["Observações"].astype(str).str.lower().str.contains(padrao, na=False)
+            | df["Técnico"].astype(str).str.lower().str.contains(padrao, na=False)
             | df["Base"].astype(str).str.lower().str.contains(padrao, na=False)
         )
         df = df[mascara]
@@ -125,14 +128,15 @@ def _aplicar_filtros(
 
 
 def _regras_cor() -> dict[str, list[tuple[Any, str]]]:
-    """Regras de cor para a tabela: prioridade e situação em destaque."""
+    """Regras de cor para a tabela: tipo de ocorrência e situação em destaque."""
     return {
-        "Prioridade": [
-            (lambda v, _=None: str(v).strip().upper() == "CRÍTICA", Cores.ALERTA),
-            (lambda v, _=None: str(v).strip().upper() == "ALTA", Cores.ATENCAO),
+        "Tipo": [
+            (lambda v, _=None: str(v).strip().upper() == "FALTA", Cores.ALERTA),
+            (lambda v, _=None: str(v).strip().upper() == "SUSPENSÃO", Cores.ATENCAO),
         ],
         "Situação": [
             (lambda v, _=None: str(v).strip().upper() == "ABERTO", Cores.ALERTA),
+            (lambda v, _=None: str(v).strip().upper() == "EM ANÁLISE", Cores.ATENCAO),
             (lambda v, _=None: str(v).strip().upper() == "RESOLVIDO", Cores.SUCESSO),
         ],
     }
@@ -142,32 +146,38 @@ def _regras_cor() -> dict[str, list[tuple[Any, str]]]:
 # 🪟 BLOCO 2: CORPO DA PÁGINA
 # ====================================================
 def _secao_registro(df: pd.DataFrame) -> None:
-    """Formulário de lançamento de uma nova ocorrência no Diário."""
+    """Formulário de lançamento de um afastamento (falta/atestado/suspensão/...) no Diário."""
     with secao(
         "Registrar Ocorrência",
         icone="edit_note",
-        subtitulo="Registre uma ocorrência da operação no log de campo.",
+        subtitulo="Registre faltas, atestados, suspensões e demais afastamentos.",
     ):
         opcoes_base = svc.bases_sugeridas(df) + [_OPCAO_OUTRA_BASE]
         with st.form("form_diario_bordo", clear_on_submit=True):
             c1, c2, c3 = st.columns(3, gap="medium")
-            data_hora = c1.datetime_input("Data e hora *", value=datetime.now(), key="db_data")
-            base_sel = c2.selectbox("Base *", opcoes_base, key="db_base")
+            data_hora = c1.datetime_input(
+                "Data/Hora do lançamento *", value=datetime.now(), key="db_data"
+            )
+            tecnico = c2.text_input("Técnico *", key="db_tec")
+            base_sel = c3.selectbox("Base *", opcoes_base, key="db_base")
             base_txt = ""
             if base_sel == _OPCAO_OUTRA_BASE:
-                base_txt = c2.text_input("Informe a base *", key="db_base_txt")
-            responsavel = c3.text_input("Responsável *", key="db_resp")
+                base_txt = c3.text_input("Informe a base *", key="db_base_txt")
 
             c4, c5, c6 = st.columns(3, gap="medium")
-            categoria = c4.selectbox("Categoria", list(CATEGORIAS_PADRAO), key="db_cat")
-            prioridade = c5.selectbox("Prioridade", list(PRIORIDADES_PADRAO), index=1, key="db_pri")
-            situacao = c6.selectbox("Situação", list(SITUACOES_PADRAO), index=0, key="db_sit")
+            tipo = c4.selectbox("Tipo de ocorrência *", list(TIPOS_PADRAO), key="db_tipo")
+            data_inicio = c5.date_input("Data de início *", value=date.today(), key="db_ini")
+            data_fim = c6.date_input("Data de fim", value=None, key="db_fim")
 
-            ocorrencia = st.text_area(
-                "Ocorrência *",
-                height=120,
-                key="db_oco",
-                placeholder="Descreva o que aconteceu, o contexto e a ação tomada...",
+            c7, c8 = st.columns(2, gap="medium")
+            situacao = c7.selectbox("Situação", list(SITUACOES_PADRAO), index=0, key="db_sit")
+            responsavel = c8.text_input("Responsável pelo registro *", key="db_resp")
+
+            observacoes = st.text_area(
+                "Observações",
+                height=110,
+                key="db_obs",
+                placeholder="Motivo, CID, número do atestado, deferimento, etc.",
             )
             enviar = st.form_submit_button(
                 "📝 Registrar ocorrência", type="primary", use_container_width=False
@@ -177,14 +187,16 @@ def _secao_registro(df: pd.DataFrame) -> None:
             base_final = (
                 base_txt.strip() if base_sel == _OPCAO_OUTRA_BASE else (base_sel or "").strip()
             )
+            tecnico_final = (tecnico or "").strip()
             responsavel_final = (responsavel or "").strip()
-            ocorrencia_final = (ocorrencia or "").strip()
             faltando = [
                 nome
                 for nome, valor in (
+                    ("Técnico", tecnico_final),
                     ("Base", base_final),
+                    ("Tipo", tipo),
+                    ("Data de início", data_inicio),
                     ("Responsável", responsavel_final),
-                    ("Ocorrência", ocorrencia_final),
                 )
                 if not valor
             ]
@@ -196,14 +208,22 @@ def _secao_registro(df: pd.DataFrame) -> None:
                 if isinstance(data_hora, datetime)
                 else str(data_hora)
             )
+            ini_str = (
+                data_inicio.strftime("%d/%m/%Y")
+                if isinstance(data_inicio, date)
+                else str(data_inicio)
+            )
+            fim_str = data_fim.strftime("%d/%m/%Y") if isinstance(data_fim, date) else ""
             sucesso, erro = svc.registrar_ocorrencia(
                 data_hora=data_str,
+                tecnico=tecnico_final,
                 base=base_final,
-                responsavel=responsavel_final,
-                categoria=categoria,
-                prioridade=prioridade,
+                tipo=tipo,
+                data_inicio=ini_str,
+                data_fim=fim_str,
                 situacao=situacao,
-                ocorrencia=ocorrencia_final,
+                responsavel=responsavel_final,
+                observacoes=(observacoes or "").strip(),
             )
             if sucesso:
                 st.success("✅ Ocorrência registrada no Diário de Bordo.")
@@ -213,29 +233,24 @@ def _secao_registro(df: pd.DataFrame) -> None:
 
 
 def _secao_resumo(df: pd.DataFrame) -> None:
-    """Indicadores do recorte carregado (contagem por situação/prioridade)."""
+    """Indicadores do recorte carregado (contagem por situação/tipo)."""
     with secao(
-        "Resumo", icone="insights", subtitulo="Panorama das ocorrências registradas no Diário."
+        "Resumo", icone="insights", subtitulo="Panorama dos afastamentos registrados no Diário."
     ):
         if df is None or df.empty:
             st.caption("Nenhuma ocorrência registrada ainda.")
             return
         total = len(df)
         abertos = int((df["Situação"].astype(str).str.upper() == "ABERTO").sum())
-        andamento = int((df["Situação"].astype(str).str.upper() == "EM ANDAMENTO").sum())
+        andamento = int((df["Situação"].astype(str).str.upper() == "EM ANÁLISE").sum())
         resolvidos = int((df["Situação"].astype(str).str.upper() == "RESOLVIDO").sum())
+        faltas = int((df["Tipo"].astype(str).str.upper() == "FALTA").sum())
         nao_resolvidos = total - resolvidos
-        criticos_abertos = int(
-            (
-                (df["Prioridade"].astype(str).str.upper() == "CRÍTICA")
-                & (df["Situação"].astype(str).str.upper() != "RESOLVIDO")
-            ).sum()
-        )
 
         k1, k2, k3, k4, k5 = st.columns(5, gap="medium")
         render_metric(k1, "Total", total, "ocorrências no log", icone="📓", tema="azul")
         render_metric(k2, "Abertas", abertos, "sem resolução", icone="🔴", tema="vermelho")
-        render_metric(k3, "Em andamento", andamento, "sendo tratadas", icone="🟠", tema="laranja")
+        render_metric(k3, "Em análise", andamento, "sendo tratadas", icone="🟠", tema="laranja")
         render_metric(
             k4,
             "Resolvidas",
@@ -244,9 +259,7 @@ def _secao_resumo(df: pd.DataFrame) -> None:
             icone="🟢",
             tema="verde",
         )
-        render_metric(
-            k5, "Críticas em aberto", criticos_abertos, "prioridade alta", icone="⚠️", tema="roxo"
-        )
+        render_metric(k5, "Faltas", faltas, "tipo Falta", icone="⚠️", tema="roxo")
 
         resolvido_pct = (resolvidos / total * 100) if total else 0.0
         st.progress(
@@ -260,36 +273,36 @@ def _secao_historico(df: pd.DataFrame) -> pd.DataFrame:
     with secao(
         "Histórico",
         icone="history",
-        subtitulo="Filtre e acompanhe o log de ocorrências da operação.",
+        subtitulo="Filtre e acompanhe o log de afastamentos da operação.",
     ):
         if df is None or df.empty:
             st.caption("O histórico está vazio — registre a primeira ocorrência acima.")
             return pd.DataFrame(columns=list(svc.COLUNAS_DIARIO))
 
+        tec_unicos = sorted(df["Técnico"].dropna().astype(str).unique().tolist())
         bases_unicas = sorted(df["Base"].dropna().astype(str).unique().tolist())
-        cats_unicas = sorted(df["Categoria"].dropna().astype(str).unique().tolist())
+        tipos_unicos = sorted(df["Tipo"].dropna().astype(str).unique().tolist())
         sits_unicas = sorted(df["Situação"].dropna().astype(str).unique().tolist())
-        resp_unicos = sorted(df["Responsável"].dropna().astype(str).unique().tolist())
 
         f1, f2, f3, f4 = st.columns(4, gap="small")
-        bases = f1.multiselect("Base", bases_unicas, key="hist_base")
-        cats = f2.multiselect("Categoria", cats_unicas, key="hist_cat")
-        sits = f3.multiselect("Situação", sits_unicas, key="hist_sit")
-        resps = f4.multiselect("Responsável", resp_unicos, key="hist_resp")
+        tecs = f1.multiselect("Técnico", tec_unicos, key="hist_tec")
+        bases = f2.multiselect("Base", bases_unicas, key="hist_base")
+        tipos = f3.multiselect("Tipo", tipos_unicos, key="hist_tipo")
+        sits = f4.multiselect("Situação", sits_unicas, key="hist_sit")
 
         d1, d2, d3 = st.columns(3, gap="small")
-        inicio = d1.date_input("De", value=None, key="hist_ini")
-        fim = d2.date_input("Até", value=None, key="hist_fim")
+        inicio = d1.date_input("Início de", value=None, key="hist_ini")
+        fim = d2.date_input("Início até", value=None, key="hist_fim")
         termo = d3.text_input(
-            "Buscar (texto)", placeholder="Ocorrência, base, responsável...", key="hist_termo"
+            "Buscar (texto)", placeholder="Observações, técnico, base...", key="hist_termo"
         )
 
         filtrado = _aplicar_filtros(
             df,
+            tecnicos=tecs,
             bases=bases,
-            categorias=cats,
+            tipos=tipos,
             situacoes=sits,
-            responsaveis=resps,
             inicio=inicio,
             fim=fim,
             termo=termo,
@@ -303,7 +316,7 @@ def _secao_historico(df: pd.DataFrame) -> pd.DataFrame:
         render_chips(
             [
                 ("Registros", len(filtrado)),
-                ("Base", ", ".join(bases) if bases else "todas"),
+                ("Tipo", ", ".join(tipos) if tipos else "todos"),
                 ("Situação", ", ".join(sits) if sits else "todas"),
             ]
         )
@@ -315,7 +328,7 @@ def _secao_historico(df: pd.DataFrame) -> pd.DataFrame:
             color_rules=_regras_cor(),
             max_rows=300,
             height=460,
-            alinhamentos={"Ocorrência": "left"},
+            alinhamentos={"Observações": "left"},
         )
         return filtrado
 
@@ -332,7 +345,7 @@ def _secao_atualizar(df: pd.DataFrame) -> None:
             return
 
         opcoes = [
-            f"{linha['ID']} · {linha.get('Base', '')} · {linha.get('Categoria', '')}"
+            f"{linha['ID']} · {linha.get('Técnico', '')} · {linha.get('Tipo', '')}"
             for _, linha in df.iterrows()
         ]
         with st.expander("Alterar situação de um registro", expanded=False):
@@ -368,7 +381,7 @@ def main() -> None:
 
     abrir_dashboard(
         "Diário de Bordo",
-        subtitulo="Registro e acompanhamento das ocorrências operacionais do dia.",
+        subtitulo="Controle de frequência: faltas, atestados, suspensões e afastamentos.",
         icone="📓",
         secoes=SECOES_PAGINA,
         registros=len(df) if df is not None else 0,
@@ -388,7 +401,7 @@ def main() -> None:
     filtrado = _secao_historico(df)
     _secao_atualizar(df)
 
-    secao_exportacao(filtrado, nome_arquivo="diario_de_bordo", chave="diario_bordo")
+    secao_exportacao(filtrado, nome_arquivo="diario_de_bordo", chave="diario_de_bordo")
 
     fechar_dashboard(versao=VERSAO)
 
