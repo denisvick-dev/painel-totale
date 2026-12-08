@@ -271,6 +271,7 @@ PAGINAS_SEM_BASE_DE_SESSAO = {
     "indicadores.py",
     "retorno.py",
     "dashboard_meta.py",
+    "diario_bordo.py",
 }
 
 

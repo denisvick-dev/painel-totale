@@ -247,6 +247,13 @@ PAGINAS: tuple[PaginaPortal, ...] = (
         grupo=GRUPO_CADASTROS,
         descricao="Cadastro de técnicos, bases e monitores (com trilha de auditoria).",
     ),
+    PaginaPortal(
+        arquivo="diario_bordo.py",
+        titulo="Diário de Bordo",
+        icone="📓",
+        grupo=GRUPO_CADASTROS,
+        descricao="Registro e histórico de ocorrências operacionais do dia (log de campo).",
+    ),
     # ── Utilitários ──────────────────────────────────────────────────────
     PaginaPortal(
         arquivo="assinatura.py",
@@ -278,6 +285,7 @@ DASHBOARDS_PADRONIZADOS: tuple[str, ...] = (
     "p_atendimento.py",
     "quebra_geral.py",
     "quebra_unificada.py",
+    "diario_bordo.py",
 )
 
 
