@@ -47,17 +47,30 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, Literal, ParamSpec, TypeVar
 
 import streamlit as st
 
+RerunException: type[BaseException]
+StopException: type[BaseException]
+
 try:
     from streamlit.runtime.scriptrunner_utils.exceptions import (
-        RerunException,
-        StopException,
+        RerunException as _StreamlitRerunException,
+        StopException as _StreamlitStopException,
     )
 except ImportError:  # pragma: no cover - fallback para variações internas do Streamlit
-    RerunException = StopException = ()  # type: ignore[misc, assignment]
+    class _FallbackRerunException(BaseException):
+        """Fallback usado apenas quando a API interna não estiver disponível."""
+
+    class _FallbackStopException(BaseException):
+        """Fallback usado apenas quando a API interna não estiver disponível."""
+
+    RerunException = _FallbackRerunException
+    StopException = _FallbackStopException
+else:
+    RerunException = _StreamlitRerunException
+    StopException = _StreamlitStopException
 
 from components.componentes import aplicar_estilo
 from components.css_global import injetar_css_global as injetar_css_componentes
@@ -218,7 +231,9 @@ class GerenciadorNavegacao:
         return mapa_de_navegacao()
 
     @staticmethod
-    def _resumir_status_dados(dados: Any) -> tuple[str, str, int | None]:
+    def _resumir_status_dados(
+        dados: Any,
+    ) -> tuple[str, Literal["ok", "info", "alerta", "critico"], int | None]:
         """Devolve status e total de linhas da carga, inclusive dicts de abas."""
         from services.dados_sessao import resumir_carga
 
