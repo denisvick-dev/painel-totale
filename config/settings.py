@@ -35,6 +35,8 @@ _DEFAULT_DRIVE_ID_INDICADORES = "1k6NrvdZzdSV_sGOQkMKIssEhh7p7wyO0"
 _DEFAULT_SHEET_ID_PREVIA = "1bF7cQaoEkj-UuKCGmJ4PThoy-CdSPlVg8i3XEB6cu58"
 # Planilha externa da Lista de Presença (RE, Login, Técnico, Monitor, U.N., Base, dias).
 _DEFAULT_SHEET_ID_PRESENCA = "1cczU9zFmfylM7NnG-RR07wJXMIReUdxZU-GXqS4CMw8"
+# Planilha do Diário de Bordo (log de ocorrências operacionais do dia).
+_DEFAULT_SHEET_ID_DIARIO = ""
 
 
 def obter_secret(chave: str, default: str = "") -> str:
@@ -124,6 +126,11 @@ def obter_sheet_id_presenca() -> str:
     return obter_secret("SHEET_ID_PRESENCA", _DEFAULT_SHEET_ID_PRESENCA)
 
 
+def obter_sheet_id_diario() -> str:
+    """ID da planilha do Diário de Bordo (``SHEET_ID_DIARIO`` em secrets/ambiente)."""
+    return obter_secret("SHEET_ID_DIARIO", _DEFAULT_SHEET_ID_DIARIO)
+
+
 def obter_versao_portal() -> str:
     """Versão publicada do portal (``TOTALE_VERSAO`` em secrets/ambiente)."""
     return obter_secret("TOTALE_VERSAO", VERSAO_PORTAL_PADRAO)
@@ -141,6 +148,7 @@ DRIVE_ID_CONS: str = obter_drive_id_cons()
 DRIVE_ID_INDICADORES: str = obter_drive_id_indicadores()
 SHEET_ID_PREVIA: str = obter_sheet_id_previa()
 SHEET_ID_PRESENCA: str = obter_sheet_id_presenca()
+SHEET_ID_DIARIO: str = obter_sheet_id_diario()
 
 SHEET_ABA_ATIVOS: str = "lista_ativos"
 #: Aba de controle de ausências (faltas, folgas, férias...) na mesma planilha
@@ -156,6 +164,7 @@ URL_CONS_DOWNLOAD: str = url_drive_download(DRIVE_ID_CONS)
 URL_PREVIA_DIARIA: str = url_gsheets_edit(SHEET_ID_PREVIA)
 URL_PRESENCA_EDIT: str = url_gsheets_edit(SHEET_ID_PRESENCA)
 URL_PRESENCA_CSV: str = url_gsheets_export(SHEET_ID_PRESENCA, fmt="csv")
+URL_DIARIO_EDIT: str = url_gsheets_edit(SHEET_ID_DIARIO)
 
 VERSAO_PORTAL: str = obter_versao_portal()
 AMBIENTE_PORTAL: str = obter_ambiente_portal()
@@ -191,6 +200,7 @@ __all__ = [
     "SHEET_ID_PROD",
     "SHEET_ID_PREVIA",
     "SHEET_ID_PRESENCA",
+    "SHEET_ID_DIARIO",
     "TIMEOUT_HTTP_PADRAO",
     "URL_ATIVOS_BASE",
     "URL_ATIVOS_CSV",
@@ -200,6 +210,7 @@ __all__ = [
     "URL_PREVIA_DIARIA",
     "URL_PRESENCA_CSV",
     "URL_PRESENCA_EDIT",
+    "URL_DIARIO_EDIT",
     "URL_PROD_XLSX",
     "VERSAO_PORTAL",
     "VERSAO_PORTAL_PADRAO",
