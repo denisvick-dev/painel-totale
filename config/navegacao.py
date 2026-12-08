@@ -175,13 +175,6 @@ PAGINAS: tuple[PaginaPortal, ...] = (
         descricao="Fechamento do dia para a diretoria: O.S., consultivo, quebras e equipe.",
     ),
     PaginaPortal(
-        arquivo="absenteismo.py",
-        titulo="Lista de Presença",
-        icone="🗓️",
-        grupo=GRUPO_PERFORMANCE,
-        descricao="Controle de faltas, folgas, férias e afastamentos do quadro.",
-    ),
-    PaginaPortal(
         arquivo="visao_operacional.py",
         titulo="Produtividade · Contratos & Consultivos",
         icone="🧾",
@@ -276,7 +269,6 @@ DASHBOARDS_PADRONIZADOS: tuple[str, ...] = (
     "consultivo.py",
     "dashboard_meta.py",
     "indicadores.py",
-    "absenteismo.py",
     "visao_operacional.py",
     "rota_inicial.py",
     "rota_geral.py",

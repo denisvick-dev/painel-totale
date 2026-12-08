@@ -17,7 +17,7 @@ from services.lista_presenca import normalizar_planilha_lista_presenca
 from services.presenca_grade import CHAVE_SNAPSHOT, interpretar_valores
 
 RAIZ = Path(__file__).resolve().parents[1]
-PAGINA = RAIZ / "pages" / "absenteismo.py"
+PAGINA = RAIZ / "pages" / "diario_bordo.py"
 
 
 def _quadro() -> pd.DataFrame:
@@ -103,9 +103,15 @@ def _planilha_presenca() -> pd.DataFrame:
 
 
 def _rodar(monkeypatch) -> AppTest:
+    import services.diario_bordo as diario_bordo
     import services.lista_presenca as lista_presenca
 
     dados = _planilha_presenca()
+    monkeypatch.setattr(
+        diario_bordo,
+        "ler_registros",
+        lambda: (pd.DataFrame(columns=diario_bordo.COLUNAS_DIARIO), None),
+    )
     monkeypatch.setattr(
         lista_presenca,
         "carregar_planilha_lista_presenca",
@@ -113,6 +119,7 @@ def _rodar(monkeypatch) -> AppTest:
     )
     snapshot = _snapshot()
     app = AppTest.from_file(str(PAGINA), default_timeout=60)
+    app.session_state["diario_bordo_aba_principal"] = "Lista de Presença"
     app.session_state[CHAVE_SNAPSHOT] = snapshot
     app.session_state[CHAVE_SESSAO_REGISTROS] = snapshot["registros"].copy()
     app.session_state["absenteismo_aba_principal"] = "Preencher presença do dia"

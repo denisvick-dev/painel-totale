@@ -13,7 +13,7 @@ from services.lista_presenca import normalizar_planilha_lista_presenca
 from services.presenca_grade import CHAVE_SNAPSHOT
 
 RAIZ = Path(__file__).resolve().parents[1]
-PAGINA = RAIZ / "pages" / "absenteismo.py"
+PAGINA = RAIZ / "pages" / "diario_bordo.py"
 
 
 def _dados_planilha() -> pd.DataFrame:
@@ -36,9 +36,15 @@ def _dados_planilha() -> pd.DataFrame:
 
 
 def _rodar(monkeypatch, snapshot=None) -> AppTest:
+    import services.diario_bordo as diario_bordo
     import services.lista_presenca as lista_presenca
 
     dados = _dados_planilha()
+    monkeypatch.setattr(
+        diario_bordo,
+        "ler_registros",
+        lambda: (pd.DataFrame(columns=diario_bordo.COLUNAS_DIARIO), None),
+    )
     monkeypatch.setattr(
         lista_presenca,
         "carregar_planilha_lista_presenca",
@@ -67,6 +73,7 @@ def _rodar(monkeypatch, snapshot=None) -> AppTest:
             ),
         }
     app = AppTest.from_file(str(PAGINA), default_timeout=60)
+    app.session_state["diario_bordo_aba_principal"] = "Lista de Presença"
     app.session_state[CHAVE_SNAPSHOT] = snapshot
     app.session_state[CHAVE_SESSAO_REGISTROS] = snapshot["registros"].copy()
     app.session_state["presenca_data_2026_11"] = date(2026, 11, 1)
