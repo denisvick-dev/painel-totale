@@ -3,8 +3,9 @@ streamlit_app.py
 ================
 Portal TOTALE — Aplicação Principal
 
-Versão: 3.8.0 (frescor global, tabelas transparentes e dashboard de
-Produtividade & Contratos)
+Versão: 3.8.1 (Diário de Bordo restaurado: painel executivo, chamada diária na
+planilha externa e ocorrências · frescor global, tabelas transparentes e
+dashboard de Produtividade & Contratos)
 Autor: TOTALE Tecnologia
 
 • Seletor da sidebar com temas Claro, Azul e Laranja.
@@ -54,9 +55,14 @@ import streamlit as st
 RerunException: type[BaseException]
 StopException: type[BaseException]
 
+# Imports separados: ``ruff`` (I001, sem ``combine-as-imports``) exige uma
+# instrução por alias, e as duas exceções vêm do mesmo módulo interno do
+# Streamlit — mudanças de caminho entre versões caem no fallback abaixo.
 try:
     from streamlit.runtime.scriptrunner_utils.exceptions import (
         RerunException as _StreamlitRerunException,
+    )
+    from streamlit.runtime.scriptrunner_utils.exceptions import (
         StopException as _StreamlitStopException,
     )
 except ImportError:  # pragma: no cover - fallback para variações internas do Streamlit
