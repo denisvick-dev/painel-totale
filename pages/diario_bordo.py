@@ -1338,14 +1338,22 @@ def _histórico_ocorrencias(registros: pd.DataFrame, hoje: date) -> pd.DataFrame
             linha["ID"]: f"{linha['Técnico']} · {linha['Tipo']} · {linha['Data Início']} · {linha['ID']}"
             for _, linha in pendentes.iterrows()
         }
-        escolhido = st.selectbox("Lançamento", list(rotulos), format_func=rotulos.get, key="diario_bordo_resolver_alvo")
+        escolhido = st.selectbox(
+            "Lançamento",
+            list(rotulos),
+            format_func=lambda valor: str(rotulos.get(valor, valor)),
+            key="diario_bordo_resolver_alvo",
+        )
         if st.button("Marcar como resolvido", key="diario_bordo_resolver"):
-            sucesso, erro = atualizar_situacao(escolhido, "Resolvido")
-            if not sucesso:
-                st.error(erro or "A planilha não confirmou a atualização.")
+            if escolhido is None:
+                st.error("Selecione um lançamento válido.")
             else:
-                _invalidar_ocorrencias("Ocorrência marcada como resolvida.")
-                _rerun()
+                sucesso, erro = atualizar_situacao(escolhido, "Resolvido")
+                if not sucesso:
+                    st.error(erro or "A planilha não confirmou a atualização.")
+                else:
+                    _invalidar_ocorrencias("Ocorrência marcada como resolvida.")
+                    _rerun()
     return recorte
 
 
