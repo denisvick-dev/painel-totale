@@ -26,7 +26,7 @@ def _dados_planilha() -> pd.DataFrame:
                 "Monitor": ["Monitor A", "Monitor A", "Monitor B"],
                 "Base": ["NET-ABCDM", "NET-ABCDM", "NET-LESTE"],
                 "U.N.": ["ABCDM-TOTALE", "ABCDM-TOTALE", "LESTE"],
-                "1/nov.": ["ATIVO", "FALTA", ""],
+                "1/nov.": ["ATIVO", "FALTA", "Não preenchido"],
                 "2/nov.": ["FALTA", "ATESTADO", "FALTA"],
                 "3/nov.": ["", "ATIVO", "FOLGA"],
                 "1/dez.": ["ATESTADO", "", "ATIVO"],
@@ -169,14 +169,14 @@ def test_chamada_grava_status_na_planilha_externa(monkeypatch):
     assert editor.value.columns.tolist() == [
         "RE", "Login", "Técnico", "Monitor", "Status", "Editar 01/11",
     ]
-    assert editor.value["Status"].tolist() == ["ATIVO", "FALTA", ""]
+    assert editor.value["Status"].tolist() == ["ATIVO", "FALTA", "Não preenchido"]
 
-    app.session_state[editor.key] = {
-        "edited_rows": {2: {"Status": "ATESTADO"}},
-        "added_rows": [],
-        "deleted_rows": [],
-    }
+    app.session_state["presenca_status_2026-11-01"] = SimpleNamespace(row=2)
     app.run()
+    assert not app.exception
+    assert len(atualizacoes) == 0
+    app.selectbox(key="presenca_status_escolhido").set_value("ATESTADO")
+    next(botao for botao in app.button if botao.label == "Salvar status").click().run()
 
     assert not app.exception
     assert len(atualizacoes) == 1
