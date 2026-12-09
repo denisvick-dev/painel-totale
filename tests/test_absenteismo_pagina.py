@@ -145,11 +145,53 @@ def test_aba_diaria_exibe_data_equipe_e_grade_editavel(monkeypatch) -> None:
     assert any(widget.label == "Localizar técnico" for widget in app.text_input)
 
     editor = next(iter(app.data_editor))
-    assert editor.value.columns.tolist() == ["RE", "Login", "Técnico", "Monitor", "Status"]
+    assert editor.value.columns.tolist() == [
+        "RE", "Login", "Técnico", "Monitor", "Status", "Editar 01/11",
+    ]
     assert editor.value["RE"].tolist() == ["8368", "8496", "8554"]
     assert editor.value["Técnico"].tolist() == [
         "Alex Bernardes Da Silva", "Alex De Jesus Freire", "Abner Makalas",
     ]
+    assert editor.value["Editar 01/11"].tolist() == [":material/edit:"] * 3
+
+
+def test_editar_registro_abre_modal_de_ocorrencia_sem_campos_removidos(monkeypatch) -> None:
+    import services.diario_bordo as diario_bordo
+
+    registros = []
+
+    def registrar(**kwargs):
+        registros.append(kwargs)
+        return True, None
+
+    monkeypatch.setattr(
+        diario_bordo,
+        "registrar_ocorrencia",
+        registrar,
+    )
+    app = _rodar(monkeypatch)
+    app.session_state["diario_bordo_dialogo_ocorrencia"] = {
+        "tecnico": "Alex Bernardes Da Silva",
+        "base": "Abcdm-Totale",
+        "dia": "2026-11-01",
+    }
+    app.run()
+
+    assert not app.exception
+    tipo = app.selectbox(key="diario_bordo_ocorrencia_dia_tipo")
+    assert "Folga" in tipo.options
+    assert "diario_bordo_ocorrencia_dia_responsavel" not in app.session_state
+    assert "diario_bordo_ocorrencia_dia_observacoes" not in app.session_state
+
+    tipo.set_value("Atestado")
+    app.button(key="diario_bordo_ocorrencia_dia_salvar").click().run()
+
+    assert not app.exception
+    assert len(registros) == 1
+    assert registros[0]["tecnico"] == "Alex Bernardes Da Silva"
+    assert registros[0]["tipo"] == "Atestado"
+    assert registros[0]["data_inicio"] == registros[0]["data_fim"] == "01/11/2026"
+    assert registros[0]["responsavel"] == registros[0]["observacoes"] == ""
 
 
 def test_preenchimento_por_periodo_e_opcional(monkeypatch) -> None:

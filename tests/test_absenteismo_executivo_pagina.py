@@ -166,7 +166,9 @@ def test_chamada_grava_status_na_planilha_externa(monkeypatch):
         editor for editor in app.data_editor
         if editor.key.startswith("absenteismo_planilha_editor_")
     )
-    assert editor.value.columns.tolist() == ["RE", "Login", "Técnico", "Monitor", "Status"]
+    assert editor.value.columns.tolist() == [
+        "RE", "Login", "Técnico", "Monitor", "Status", "Editar 01/11",
+    ]
     assert editor.value["Status"].tolist() == ["ATIVO", "FALTA", ""]
 
     app.session_state[editor.key] = {

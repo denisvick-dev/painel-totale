@@ -69,6 +69,7 @@ TIPOS_PADRAO: tuple[str, ...] = (
     "Suspensão",
     "Licença",
     "Férias",
+    "Folga",
     "Outros",
 )
 SITUACOES_PADRAO: tuple[str, ...] = ("Aberto", "Em análise", "Resolvido")

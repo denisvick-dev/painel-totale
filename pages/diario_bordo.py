@@ -35,7 +35,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
+from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -107,6 +109,8 @@ CHAVE_ABA_PRINCIPAL = "diario_bordo_aba_principal"
 #: antiga reusava ``CHAVE_SESSAO_REGISTROS`` para a grade ``absenteismo`` e as
 #: duas bases não compartilham o mesmo schema.
 CHAVE_OCORRENCIAS = "diario_bordo_ocorrencias"
+CHAVE_DIALOGO_OCORRENCIA = "diario_bordo_dialogo_ocorrencia"
+CHAVE_SUCESSO_OCORRENCIA = "diario_bordo_sucesso_ocorrencia"
 #: Data da última tentativa de leitura da grade ``absenteismo``. Ausência da
 #: grade não é erro: a chamada diária usa a planilha externa.
 CHAVE_GRADE_TENTADA = "diario_bordo_grade_tentada"
@@ -141,11 +145,143 @@ def _chave_data(dia: date) -> str:
     return f"presenca_data_{dia:%Y_%m}"
 
 
+def _chave_editar_ocorrencia(dia: date) -> str:
+    """Chave do botão de ocorrência de uma data específica."""
+    return f"diario_bordo_editar_ocorrencia_{dia:%Y_%m_%d}"
+
+
 def _rerun() -> None:
     """Recarrega a página quando o runtime oferece ``st.rerun``."""
     rerun = getattr(st, "rerun", None) or getattr(st, "experimental_rerun", None)
     if callable(rerun):
         rerun()
+
+
+_CHAVES_FORMULARIO_OCORRENCIA_DIA = (
+    "diario_bordo_ocorrencia_dia_tipo",
+    "diario_bordo_ocorrencia_dia_situacao",
+    "diario_bordo_ocorrencia_dia_base",
+)
+
+
+def _limpar_dialogo_ocorrencia() -> None:
+    st.session_state.pop(CHAVE_DIALOGO_OCORRENCIA, None)
+
+
+@st.dialog(
+    "Registrar ocorrência do dia",
+    width="small",
+    on_dismiss=_limpar_dialogo_ocorrencia,
+)
+def _dialogo_ocorrencia_dia(tecnico: str, base_inicial: str, dia: date) -> None:
+    """Formulário de ocorrência pré-preenchido para uma pessoa e data da grade."""
+    st.write(f"**{tecnico}** · {dia:%d/%m/%Y}")
+
+    registros = st.session_state.get(CHAVE_OCORRENCIAS, _ocorrencias_vazias())
+    bases = bases_sugeridas(registros)
+    if base_inicial and base_inicial not in bases:
+        bases.insert(0, base_inicial)
+    base_padrao = base_inicial if base_inicial in bases else bases[0]
+
+    with st.form("diario_bordo_ocorrencia_dia_form"):
+        tipo = st.selectbox(
+            "Tipo de ocorrência",
+            TIPOS_PADRAO,
+            key=_CHAVES_FORMULARIO_OCORRENCIA_DIA[0],
+        )
+        situacao = st.selectbox(
+            "Situação",
+            SITUACOES_PADRAO,
+            key=_CHAVES_FORMULARIO_OCORRENCIA_DIA[1],
+        )
+        base = st.selectbox(
+            "Base",
+            bases,
+            index=bases.index(base_padrao),
+            key=_CHAVES_FORMULARIO_OCORRENCIA_DIA[2],
+        )
+        cancelar, enviar = st.columns(2)
+        with cancelar:
+            cancelado = st.form_submit_button(
+                "Cancelar",
+                key="diario_bordo_ocorrencia_dia_cancelar",
+                width="stretch",
+            )
+        with enviar:
+            enviado = st.form_submit_button(
+                "Registrar ocorrência",
+                type="primary",
+                key="diario_bordo_ocorrencia_dia_salvar",
+                width="stretch",
+            )
+
+    if cancelado:
+        _limpar_dialogo_ocorrencia()
+        _rerun()
+        return
+    if not enviado:
+        return
+
+    sucesso, erro = registrar_ocorrencia(
+        data_hora=datetime.now().strftime("%d/%m/%Y %H:%M"),
+        tecnico=tecnico,
+        base=base,
+        tipo=tipo,
+        data_inicio=dia.strftime("%d/%m/%Y"),
+        data_fim=dia.strftime("%d/%m/%Y"),
+        situacao=situacao,
+        responsavel="",
+        observacoes="",
+    )
+    if not sucesso:
+        st.error(erro or "A planilha não confirmou o lançamento.")
+        return
+
+    st.session_state.pop(CHAVE_SESSAO_REGISTROS, None)
+    st.session_state.pop(CHAVE_OCORRENCIAS, None)
+    st.session_state.pop("diario_bordo_erro_registros", None)
+    st.session_state[CHAVE_SUCESSO_OCORRENCIA] = (
+        f"Ocorrência de {tecnico} registrada em {dia:%d/%m/%Y}."
+    )
+    _limpar_dialogo_ocorrencia()
+    _rerun()
+
+
+def _processar_botoes_ocorrencia(
+    equipe: pd.DataFrame, dias_visiveis: list[date]
+) -> None:
+    """Abre o formulário para a linha e o dia acionados na grade."""
+    for dia in dias_visiveis:
+        clique = st.session_state.get(_chave_editar_ocorrencia(dia))
+        if clique is None:
+            continue
+
+        linha = clique.row
+        if not isinstance(linha, int) or linha < 0 or linha >= len(equipe):
+            st.error("Não foi possível identificar o técnico selecionado na grade.")
+            return
+
+        pessoa = equipe.iloc[linha]
+        tecnico = str(pessoa.get("Técnico", "")).strip()
+        if not tecnico:
+            st.error("O técnico selecionado não tem nome cadastrado.")
+            return
+        for chave in _CHAVES_FORMULARIO_OCORRENCIA_DIA:
+            st.session_state.pop(chave, None)
+        st.session_state[CHAVE_DIALOGO_OCORRENCIA] = {
+            "tecnico": tecnico,
+            "base": str(pessoa.get("Base", "")).strip(),
+            "dia": dia.isoformat(),
+        }
+        break
+
+    alvo = st.session_state.get(CHAVE_DIALOGO_OCORRENCIA)
+    if isinstance(alvo, dict):
+        _dialogo_ocorrencia_dia(
+            str(alvo["tecnico"]),
+            str(alvo["base"]),
+            date.fromisoformat(str(alvo["dia"])),
+        )
 
 
 # ====================================================
@@ -191,7 +327,8 @@ def carregar_ocorrencias() -> tuple[pd.DataFrame, str | None]:
         registros = _ocorrencias_vazias()
     for coluna in (*COLUNAS_REGISTROS, "_inicio", "_fim"):
         if coluna not in registros.columns:
-            registros = registros.assign(**{coluna: "" if not coluna.startswith("_") else pd.NaT})
+            valor = pd.NaT if coluna.startswith("_") else ""
+            registros[coluna] = pd.Series(valor, index=registros.index)
     return registros, st.session_state.get("diario_bordo_erro_registros")
 
 
@@ -241,8 +378,8 @@ def resumo_dia(dados: pd.DataFrame, dia: date) -> dict[str, float]:
     valores = dados[rotulo].map(status_cellula)
     preenchidos = valores.ne("")
     ativo = int(valores.eq(STATUS_PRESENCA).sum())
-    falta = int(valores.eq(STATUS_FALTA).sum())
-    atestado = int(valores.eq(STATUS_ATESTADO).sum())
+    falta = int(valores.isin([STATUS_FALTA]).sum())
+    atestado = int(valores.isin([STATUS_ATESTADO]).sum())
     total_preenchido = int(preenchidos.sum())
     return {
         "tecnicos": total,
@@ -300,8 +437,8 @@ def ranking_tecnicos(dados: pd.DataFrame, colunas: list[str], limite: int = 10) 
         {
             "Técnico": dados.get("Técnico", pd.Series("", index=dados.index)).fillna("").astype(str),
             "Monitor": dados.get("Monitor", pd.Series("", index=dados.index)).fillna("").astype(str),
-            "Falta": situacoes.eq(STATUS_FALTA).sum(axis=1).astype(int),
-            "Atestado": situacoes.eq(STATUS_ATESTADO).sum(axis=1).astype(int),
+            "Falta": situacoes.isin({STATUS_FALTA}).sum(axis=1).astype(int),
+            "Atestado": situacoes.isin({STATUS_ATESTADO}).sum(axis=1).astype(int),
         }
     )
     tabela["Total"] = tabela["Falta"] + tabela["Atestado"]
@@ -316,7 +453,7 @@ def ranking_tecnicos(dados: pd.DataFrame, colunas: list[str], limite: int = 10) 
     return agrupado.head(limite).reset_index(drop=True)
 
 
-def _distribuicao_status(resumo: dict[str, float]) -> pd.DataFrame:
+def _distribuicao_status(resumo: Mapping[str, float]) -> pd.DataFrame:
     """Composição do recorte para o donut (ordem de leitura do painel)."""
     linhas = [
         (STATUS_PRESENCA, resumo["ativo"]),
@@ -329,7 +466,7 @@ def _distribuicao_status(resumo: dict[str, float]) -> pd.DataFrame:
     return pd.DataFrame(linhas, columns=["Status", "Marcações"])
 
 
-def _figura_donut(resumo: dict[str, float]) -> go.Figure:
+def _figura_donut(resumo: Mapping[str, float]) -> go.Figure:
     """Donut da proporção das marcações no recorte."""
     dados = _distribuicao_status(resumo)
     figura = grafico_donut(
@@ -818,9 +955,9 @@ def _equipe_da_chamada(dados: pd.DataFrame) -> pd.DataFrame:
 
 def _configuracao_editor(
     tabela: pd.DataFrame, dias_visiveis: list[date]
-) -> tuple[dict[str, object], list[str]]:
+) -> tuple[dict[str, Any], list[str]]:
     """Configuração das colunas do editor e nomes editáveis."""
-    configuracao: dict[str, object] = {
+    configuracao: dict[str, Any] = {
         coluna: st.column_config.TextColumn(coluna, width="medium")
         for coluna in COLUNAS_IDENTIDADE
         if coluna in tabela.columns
@@ -961,7 +1098,11 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
         pendentes = pd.Series(False, index=equipe.index)
         for dia in dias_visiveis:
             rotulo = coluna_dia(dia)
-            valores = equipe[rotulo].map(status_cellula) if rotulo in equipe.columns else ""
+            valores = (
+                equipe[rotulo].map(status_cellula)
+                if rotulo in equipe.columns
+                else pd.Series("", index=equipe.index, dtype="object")
+            )
             pendentes |= valores.eq("")
         equipe = equipe.loc[pendentes].copy()
     if equipe.empty:
@@ -970,20 +1111,37 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
 
     tabela = montar_tabela(equipe, dias_visiveis)
     configuracao, editaveis = _configuracao_editor(tabela, dias_visiveis)
+    tabela_editor = tabela.copy()
+    for dia in dias_visiveis:
+        coluna_edicao = f"Editar {dia:%d/%m}"
+        chave_edicao = _chave_editar_ocorrencia(dia)
+        tabela_editor[coluna_edicao] = ":material/edit:"
+        configuracao[coluna_edicao] = st.column_config.ButtonColumn(
+            "Editar",
+            width="small",
+            help="Editar registro do dia",
+            type="tertiary",
+            key=chave_edicao,
+        )
     st.caption(
-        f"{len(equipe)} técnico(s) na lista · selecione a situação na célula · vazio é pendência"
+        f"{len(equipe)} técnico(s) na lista · selecione a situação na célula · "
+        "use o lápis para registrar uma ocorrência · vazio é pendência"
     )
     editada = st.data_editor(
-        tabela,
+        tabela_editor,
         hide_index=True,
         num_rows="fixed",
-        disabled=[coluna for coluna in tabela.columns if coluna not in editaveis],
+        disabled=[
+            coluna for coluna in tabela_editor.columns if coluna not in editaveis
+        ],
         column_config=configuracao,
-        column_order=list(tabela.columns),
+        column_order=list(tabela_editor.columns),
         height=min(600, 40 + len(equipe) * 30),
         width="stretch",
+        alt="Chamada diária de presença por técnico e data",
         key=f"absenteismo_planilha_editor_{dias_visiveis[0]:%Y_%m_%d}",
     )
+    _processar_botoes_ocorrencia(equipe, dias_visiveis)
     with st.expander("Exportar recorte da chamada", expanded=False):
         st.download_button(
             "Baixar chamada em Excel",
@@ -996,7 +1154,9 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
         _fechar_chamada(equipe, dia_escolhido)
 
     try:
-        ok, motivo, _, quantidade = salvar(equipe, editada, dias_visiveis)
+        ok, motivo, _, quantidade = salvar(
+            equipe, editada.loc[:, tabela.columns], dias_visiveis
+        )
     except ValueError as erro:
         st.error(str(erro))
         return
@@ -1294,6 +1454,9 @@ def main() -> None:
     )
     if erro_presenca:
         render_insight(erro_presenca, tipo="alerta", titulo="Lista de presença indisponível")
+    sucesso_ocorrencia = st.session_state.pop(CHAVE_SUCESSO_OCORRENCIA, None)
+    if sucesso_ocorrencia:
+        st.success(sucesso_ocorrencia)
 
     aba_executivo, aba_chamada, aba_ocorrencias = st.tabs(
         list(ABAS_PRINCIPAIS), key=CHAVE_ABA_PRINCIPAL
