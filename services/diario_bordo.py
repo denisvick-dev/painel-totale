@@ -34,12 +34,21 @@ import logging
 import secrets
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from config.settings import obter_sheet_id_diario
 
 logger = logging.getLogger(__name__)
+
+FUSO_OPERACAO = ZoneInfo("America/Sao_Paulo")
+
+
+def agora_operacao() -> datetime:
+    """Instante atual no fuso da operação, independente do servidor."""
+    return datetime.now(FUSO_OPERACAO)
+
 
 VERSAO_DIARIO_DADOS = "1.1.0"
 
@@ -137,11 +146,13 @@ def _obter_aba() -> Any:
     sheet_id = obter_sheet_id_diario()
     if not sheet_id:
         raise RuntimeError("Planilha do Diário de Bordo não configurada (defina SHEET_ID_DIARIO).")
+    from gspread.exceptions import WorksheetNotFound
+
     cliente = _obter_cliente_gspread()
     planilha = cliente.open_by_key(sheet_id)
     try:
         return planilha.worksheet(SHEET_ABA_DIARIO)
-    except Exception:
+    except WorksheetNotFound:
         ws = planilha.add_worksheet(title=SHEET_ABA_DIARIO, rows=1000, cols=len(COLUNAS_DIARIO))
         ws.append_row(list(COLUNAS_DIARIO), value_input_option="RAW")
         return ws
@@ -177,7 +188,7 @@ def _limpar_celula(valor: Any) -> str:
 
 def gerar_id() -> str:
     """Identificador estável e único para um lançamento (prefixo DB + timestamp + seq)."""
-    return f"DB{datetime.now():%Y%m%d%H%M%S}{secrets.randbelow(1000):03d}"
+    return f"DB{agora_operacao():%Y%m%d%H%M%S}{secrets.randbelow(1000):03d}"
 
 
 # ====================================================
@@ -215,6 +226,24 @@ def ler_registros() -> tuple[pd.DataFrame, str | None]:
         )
 
 
+def normalizar_ocorrencias(bruto: pd.DataFrame | None) -> pd.DataFrame:
+    """Preserva o schema do Diário, que não exige Login nem usa Status da grade."""
+    from services.absenteismo import calcular_dias
+    from services.datas import converter_serie_datas
+
+    df = (bruto.copy() if isinstance(bruto, pd.DataFrame) else pd.DataFrame())
+    df = df.reindex(columns=list(COLUNAS_DIARIO), fill_value="")
+    for coluna in COLUNAS_DIARIO:
+        df[coluna] = df[coluna].map(_limpar_celula)
+    df = df.loc[df["ID"].ne("")].reset_index(drop=True)
+    df["_inicio"] = converter_serie_datas(df["Data Início"])
+    df["_fim"] = converter_serie_datas(df["Data Fim"]).fillna(df["_inicio"])
+    dias = [calcular_dias(ini, fim) for ini, fim in zip(df["_inicio"], df["_fim"])]
+    df["Dias Corridos"] = [dia[0] for dia in dias]
+    df["Dias Úteis"] = [dia[1] for dia in dias]
+    return df
+
+
 def bases_sugeridas(df: pd.DataFrame) -> list[str]:
     """Bases para o ``selectbox``: as já usadas no histórico + as comuns."""
     conhecidas: list[str] = []
@@ -249,11 +278,29 @@ def registrar_ocorrencia(
 
     Devolve ``(sucesso, erro)``.
     """
+    if not isinstance(tecnico, str) or not tecnico.strip():
+        return False, "Informe o técnico."
+    if tipo not in TIPOS_PADRAO:
+        return False, "Tipo de ocorrência inválido."
+    if situacao not in SITUACOES_PADRAO:
+        return False, "Situação inválida."
+    try:
+        inicio = datetime.strptime(data_inicio, "%d/%m/%Y").date()
+        fim = datetime.strptime(data_fim, "%d/%m/%Y").date()
+    except (TypeError, ValueError):
+        return False, "Informe datas válidas no formato DD/MM/AAAA."
+    if fim < inicio:
+        return False, "A data de fim não pode ser anterior à data de início."
     try:
         ws = _obter_aba()
-        if not ws.get_all_values():
-            ws.append_row(list(COLUNAS_DIARIO), value_input_option="RAW")
-        agora = datetime.now()
+        valores = ws.get_all_values()
+        cabecalho = valores[0] if valores else list(COLUNAS_DIARIO)
+        # Não escrever em uma estrutura desconhecida ou ambígua.
+        if len(cabecalho) != len(set(cabecalho)) or not set(COLUNAS_DIARIO).issubset(cabecalho):
+            return False, "Estrutura da planilha incompatível com o Diário de Bordo."
+        if not valores:
+            ws.append_row(cabecalho, value_input_option="RAW")
+        agora = agora_operacao()
         linha = [
             gerar_id(),
             _sanitizar_celula(data_hora) or agora.strftime("%d/%m/%Y %H:%M"),
@@ -267,7 +314,8 @@ def registrar_ocorrencia(
             _sanitizar_celula(observacoes),
             agora.strftime("%d/%m/%Y %H:%M"),
         ]
-        ws.append_row(linha, value_input_option="RAW")
+        campos = dict(zip(COLUNAS_DIARIO, linha))
+        ws.append_row([campos.get(coluna, "") for coluna in cabecalho], value_input_option="RAW")
         return True, None
     except Exception as exc:
         logger.warning("Falha ao registrar ocorrência: %s", exc)
@@ -280,6 +328,10 @@ def atualizar_situacao(id_registro: str, nova_situacao: str) -> tuple[bool, str 
     Devolve ``(sucesso, erro)``. Busca a linha pelo ``ID`` e grava a nova
     situação — usado pelo painel para marcar "Resolvido" sem reabrir a planilha.
     """
+    if nova_situacao not in SITUACOES_PADRAO:
+        return False, "Situação inválida."
+    if not str(id_registro).strip():
+        return False, "Informe o ID do registro."
     try:
         ws = _obter_aba()
         valores = ws.get_all_values()
@@ -297,7 +349,7 @@ def atualizar_situacao(id_registro: str, nova_situacao: str) -> tuple[bool, str 
             if len(linha) > col_id and str(linha[col_id]).strip() == alvo:
                 ws.update_cell(i, col_sit + 1, _sanitizar_celula(nova_situacao))
                 if col_at is not None:
-                    ws.update_cell(i, col_at + 1, datetime.now().strftime("%d/%m/%Y %H:%M"))
+                    ws.update_cell(i, col_at + 1, agora_operacao().strftime("%d/%m/%Y %H:%M"))
                 return True, None
         return False, f"Registro '{id_registro}' não encontrado."
     except Exception as exc:
@@ -312,10 +364,12 @@ __all__ = [
     "SITUACOES_PADRAO",
     "TIPOS_PADRAO",
     "VERSAO_DIARIO_DADOS",
+    "agora_operacao",
     "atualizar_situacao",
     "bases_sugeridas",
     "gerar_id",
     "ler_registros",
+    "normalizar_ocorrencias",
     "registrar_ocorrencia",
     "tecnicos_sugeridos",
 ]

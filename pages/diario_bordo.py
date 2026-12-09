@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -59,14 +59,15 @@ from services.absenteismo import (
     CHAVE_SESSAO_REGISTROS,
     COLUNAS_REGISTROS,
     STATUS_CANCELADO,
-    normalizar_registros,
 )
 from services.diario_bordo import (
     SITUACOES_PADRAO,
     TIPOS_PADRAO,
+    agora_operacao,
     atualizar_situacao,
     bases_sugeridas,
     ler_registros,
+    normalizar_ocorrencias,
     registrar_ocorrencia,
     tecnicos_sugeridos,
 )
@@ -223,7 +224,7 @@ def _dialogo_ocorrencia_dia(tecnico: str, base_inicial: str, dia: date) -> None:
         return
 
     sucesso, erro = registrar_ocorrencia(
-        data_hora=datetime.now().strftime("%d/%m/%Y %H:%M"),
+        data_hora=agora_operacao().strftime("%d/%m/%Y %H:%M"),
         tecnico=tecnico,
         base=base,
         tipo=tipo,
@@ -237,10 +238,7 @@ def _dialogo_ocorrencia_dia(tecnico: str, base_inicial: str, dia: date) -> None:
         st.error(erro or "A planilha não confirmou o lançamento.")
         return
 
-    st.session_state.pop(CHAVE_SESSAO_REGISTROS, None)
-    st.session_state.pop(CHAVE_OCORRENCIAS, None)
-    st.session_state.pop("diario_bordo_erro_registros", None)
-    st.session_state[CHAVE_SUCESSO_OCORRENCIA] = (
+    _invalidar_ocorrencias(
         f"Ocorrência de {tecnico} registrada em {dia:%d/%m/%Y}."
     )
     _limpar_dialogo_ocorrencia()
@@ -307,24 +305,33 @@ def carregar_planilha(forcar: bool = False) -> pd.DataFrame:
 
 def _ocorrencias_vazias() -> pd.DataFrame:
     """Registros do Diário sem linhas, com as colunas oficiais e as auxiliares."""
-    vazio = normalizar_registros(None)
+    vazio = normalizar_ocorrencias(None)
     for coluna in COLUNAS_REGISTROS:
         if coluna not in vazio.columns:
             vazio[coluna] = ""
     return vazio
 
 
-def carregar_ocorrencias() -> tuple[pd.DataFrame, str | None]:
-    """Registros do Diário de Bordo, reaproveitando a base da sessão."""
-    if CHAVE_OCORRENCIAS not in st.session_state:
+def _invalidar_ocorrencias(mensagem: str) -> None:
+    """Invalida apenas o histórico do Diário e preserva o feedback no rerun."""
+    st.session_state.pop(CHAVE_OCORRENCIAS, None)
+    st.session_state.pop("diario_bordo_erro_registros", None)
+    st.session_state[CHAVE_SUCESSO_OCORRENCIA] = mensagem
+
+
+def carregar_ocorrencias(forcar: bool = False) -> tuple[pd.DataFrame, str | None]:
+    """Recarrega sob demanda e mantém o último histórico válido em falhas."""
+    if forcar or CHAVE_OCORRENCIAS not in st.session_state:
         dados, erro = ler_registros()
-        st.session_state[CHAVE_OCORRENCIAS] = normalizar_registros(dados)
+        if not erro:
+            st.session_state[CHAVE_OCORRENCIAS] = normalizar_ocorrencias(dados)
+            st.session_state["diario_bordo_atualizado_em"] = agora_operacao()
         st.session_state["diario_bordo_erro_registros"] = erro
     registros = st.session_state.get(CHAVE_OCORRENCIAS)
-    if not isinstance(registros, pd.DataFrame) or not isinstance(
-        registros.columns, pd.Index
-    ):
+    if not isinstance(registros, pd.DataFrame):
         registros = _ocorrencias_vazias()
+    else:
+        registros = registros.copy()
     for coluna in (*COLUNAS_REGISTROS, "_inicio", "_fim"):
         if coluna not in registros.columns:
             valor = pd.NaT if coluna.startswith("_") else ""
@@ -1203,9 +1210,9 @@ def _formulario_ocorrencia(dados: pd.DataFrame, registros: pd.DataFrame) -> None
             )
         col_inicio, col_fim = st.columns(2)
         with col_inicio:
-            inicio = st.date_input("Data de início", value=date.today(), key="diario_bordo_inicio")
+            inicio = st.date_input("Data de início", value=agora_operacao().date(), key="diario_bordo_inicio")
         with col_fim:
-            fim = st.date_input("Data de fim", value=date.today(), key="diario_bordo_fim")
+            fim = st.date_input("Data de fim", value=agora_operacao().date(), key="diario_bordo_fim")
         responsavel = st.text_input("Responsável", key="diario_bordo_responsavel")
         observacoes = st.text_area("Observações", key="diario_bordo_observacoes", height=80)
         enviado = st.form_submit_button("Registrar ocorrência", type="primary")
@@ -1219,7 +1226,7 @@ def _formulario_ocorrencia(dados: pd.DataFrame, registros: pd.DataFrame) -> None
         st.error("Informe o responsável pelo lançamento.")
         return
     sucesso, erro = registrar_ocorrencia(
-        data_hora=datetime.now().strftime("%d/%m/%Y %H:%M"),
+        data_hora=agora_operacao().strftime("%d/%m/%Y %H:%M"),
         tecnico=tecnico,
         base=base,
         tipo=tipo,
@@ -1232,9 +1239,8 @@ def _formulario_ocorrencia(dados: pd.DataFrame, registros: pd.DataFrame) -> None
     if not sucesso:
         st.error(erro or "A planilha não confirmou o lançamento.")
         return
-    st.session_state.pop(CHAVE_SESSAO_REGISTROS, None)
-    st.session_state.pop("diario_bordo_erro_registros", None)
-    st.success(f"Ocorrência de {tecnico} registrada em {inicio:%d/%m/%Y}.")
+    _invalidar_ocorrencias(f"Ocorrência de {tecnico} registrada em {inicio:%d/%m/%Y}.")
+    _rerun()
 
 
 def _histórico_ocorrencias(registros: pd.DataFrame, hoje: date) -> pd.DataFrame:
@@ -1275,8 +1281,8 @@ def _histórico_ocorrencias(registros: pd.DataFrame, hoje: date) -> pd.DataFrame
             },
             {
                 "label": "Técnicos envolvidos",
-                "valor": formatar_inteiro(ativos["Login"].nunique() if not ativos.empty else 0),
-                "sub": "Logins distintos no recorte",
+                "valor": formatar_inteiro(ativos["Técnico"].nunique() if not ativos.empty else 0),
+                "sub": "Nomes distintos no recorte",
                 "icone": "groups",
                 "tema": "verde",
             },
@@ -1329,16 +1335,16 @@ def _histórico_ocorrencias(registros: pd.DataFrame, hoje: date) -> pd.DataFrame
         return recorte
     with st.expander("Marcar ocorrência como resolvida", expanded=False):
         rotulos = {
-            f"{linha['Técnico']} · {linha['Tipo']} · {linha['Data Início']}": linha["ID"]
+            linha["ID"]: f"{linha['Técnico']} · {linha['Tipo']} · {linha['Data Início']} · {linha['ID']}"
             for _, linha in pendentes.iterrows()
         }
-        escolhido = st.selectbox("Lançamento", list(rotulos), key="diario_bordo_resolver_alvo")
+        escolhido = st.selectbox("Lançamento", list(rotulos), format_func=rotulos.get, key="diario_bordo_resolver_alvo")
         if st.button("Marcar como resolvido", key="diario_bordo_resolver"):
-            sucesso, erro = atualizar_situacao(rotulos[escolhido], "Resolvido")
+            sucesso, erro = atualizar_situacao(escolhido, "Resolvido")
             if not sucesso:
                 st.error(erro or "A planilha não confirmou a atualização.")
             else:
-                st.session_state.pop(CHAVE_SESSAO_REGISTROS, None)
+                _invalidar_ocorrencias("Ocorrência marcada como resolvida.")
                 _rerun()
     return recorte
 
@@ -1386,12 +1392,12 @@ def _render_forca_trabalho(dados: pd.DataFrame) -> None:
             if coluna in dados.columns
         ]
         resumo_forca, detalhes_forca = calcular_forca_trabalho(
-            dados.loc[:, colunas_quadro], registros_grade, date.today()
+            dados.loc[:, colunas_quadro], registros_grade, agora_operacao().date()
         )
         if resumo_forca.empty:
             st.info("Sem quadro cadastrado para estimar a disponibilidade.")
         else:
-            render_forca_trabalho(resumo_forca, detalhes_forca, date.today())
+            render_forca_trabalho(resumo_forca, detalhes_forca, agora_operacao().date())
 
 
 def _render_ocorrencias(
@@ -1434,10 +1440,14 @@ def main() -> None:
     aplicar_estilo()
     render_page_sidebar_theme_selector()
 
-    hoje = date.today()
+    hoje = agora_operacao().date()
     dados = carregar_planilha()
     erro_presenca = st.session_state.get("diario_bordo_erro_presenca")
-    registros, erro_registros = carregar_ocorrencias()
+    atualizar_historico = st.button("Atualizar histórico", key="diario_bordo_atualizar_historico")
+    registros, erro_registros = carregar_ocorrencias(forcar=atualizar_historico)
+    atualizado_em = st.session_state.get("diario_bordo_atualizado_em")
+    if atualizado_em:
+        st.caption(f"Histórico atualizado em {atualizado_em:%d/%m/%Y %H:%M:%S} (São Paulo).")
 
     abrir_dashboard(
         PAGINA,
