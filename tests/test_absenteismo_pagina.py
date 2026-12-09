@@ -239,16 +239,58 @@ def test_chamada_grava_status_na_planilha_externa(monkeypatch) -> None:
     monkeypatch.setattr(presenca_planilha, "_cliente_gspread", lambda: cliente)
 
     app = _rodar(monkeypatch)
-    editor = next(iter(app.data_editor))
-    app.session_state[editor.key] = {
-        "edited_rows": {0: {"Status": "ATIVO"}},
-        "added_rows": [],
-        "deleted_rows": [],
-    }
+    app.session_state["presenca_status_2026-11-01"] = SimpleNamespace(row=0)
     app.run()
+    assert not app.exception
+    assert len(atualizacoes) == 0
+    app.selectbox(key="presenca_status_escolhido").set_value("ATIVO")
+    next(botao for botao in app.button if botao.label == "Salvar status").click().run()
 
     assert not app.exception
     assert len(atualizacoes) == 1
     pedido = atualizacoes[0]["requests"][0]["updateCells"]
     assert pedido["range"]["sheetId"] == 7
     assert pedido["rows"][0]["values"][0]["userEnteredValue"] == {"stringValue": "ATIVO"}
+
+
+def test_status_modal_cancelar_nao_grava(monkeypatch) -> None:
+    import services.presenca_planilha as presenca
+
+    gravacoes = []
+    monkeypatch.setattr(presenca, "salvar", lambda *args: gravacoes.append(args))
+    app = _rodar(monkeypatch)
+    app.session_state["presenca_status_2026-11-01"] = SimpleNamespace(row=1)
+    app.run()
+    assert not app.exception
+    assert app.selectbox(key="presenca_status_escolhido")
+    next(botao for botao in app.button if botao.label == "Cancelar").click().run()
+    assert not app.exception
+    assert gravacoes == []
+    assert "presenca_dialogo_status" not in app.session_state
+
+
+def test_status_modal_falha_mantem_escolha_e_permite_tentar_novamente(monkeypatch) -> None:
+    import services.presenca_planilha as presenca
+
+    tentativas = []
+
+    def salvar(original, editada, dias):
+        tentativas.append(editada.copy())
+        if len(tentativas) == 1:
+            return False, "Conflito: célula alterada por outro usuário.", original, 0
+        return True, "", _planilha_presenca(), 1
+
+    monkeypatch.setattr(presenca, "salvar", salvar)
+    app = _rodar(monkeypatch)
+    app.session_state["presenca_status_2026-11-01"] = SimpleNamespace(row=0)
+    app.run()
+    app.selectbox(key="presenca_status_escolhido").set_value("FALTA")
+    next(botao for botao in app.button if botao.label == "Salvar status").click().run()
+    assert not app.exception
+    assert any("Conflito" in erro.value for erro in app.error)
+    assert app.selectbox(key="presenca_status_escolhido").value == "FALTA"
+    next(botao for botao in app.button if botao.label == "Salvar status").click().run()
+    assert not app.exception
+    assert len(tentativas) == 2
+    assert all(tabela.iloc[0]["Status"] == "FALTA" for tabela in tentativas)
+    assert "presenca_dialogo_status" not in app.session_state

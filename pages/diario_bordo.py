@@ -52,7 +52,7 @@ from components.graficos import (
     grafico_ranking,
     render_grafico,
 )
-from components.kpi_cards import render_kpi_row, render_metric
+from components.kpi_cards import render_kpi_row
 from components.layout_pagina import secao
 from components.sidebar import render_page_sidebar_theme_selector
 from services.absenteismo import (
@@ -757,72 +757,74 @@ def renderizar_painel_executivo(dados: pd.DataFrame, hoje: date) -> pd.DataFrame
         "a taxa de presença e aparecem separadas na distribuição."
     )
 
-    # ── Distribuição de status do recorte ─────────────────────────────────
-    resumo_numerico = {
-        "ativo": int(resumo["ativo"]),
-        "falta": int(resumo["falta"]),
-        "atestado": int(resumo["atestado"]),
-        "outros": int(resumo["outros"]),
-        "pendentes": int(resumo["nao_preenchido"]),
-    }
-    st.markdown(f"**Distribuição de status · {mes}**")
-    render_grafico(
-        _figura_donut(resumo_numerico),
-        chave="presenca_executiva_status_donut",
-    )
+    with st.expander("Gráficos e rankings", expanded=False):
+        # ── Distribuição de status do recorte ─────────────────────────────────
+        resumo_numerico = {
+            "ativo": int(resumo["ativo"]),
+            "falta": int(resumo["falta"]),
+            "atestado": int(resumo["atestado"]),
+            "outros": int(resumo["outros"]),
+            "pendentes": int(resumo["nao_preenchido"]),
+        }
+        st.markdown(f"**Distribuição de status · {mes}**")
+        render_grafico(
+            _figura_donut(resumo_numerico),
+            chave="presenca_executiva_status_donut",
+        )
 
-    # ── Ranking de absenteísmo por Monitor e Base ─────────────────────────
-    st.markdown("**Ranking de absenteísmo por Monitor e Base**")
-    st.caption(
-        "Barras horizontais: maiores ocorrências de FALTA + ATESTADO e menores taxas "
-        "de presença, considerando somente os dias do mês e os filtros acima."
-    )
-    resumo_dimensoes = {
-        dimensao: _resumo_por_dimensoes(recorte, colunas_mes, [dimensao])
-        for dimensao in ("Monitor", "Base")
-        if dimensao in recorte.columns
-    }
-    dimensoes_ranking = [dimensao for dimensao, tabela in resumo_dimensoes.items() if not tabela.empty]
-    if not dimensoes_ranking:
-        st.info("A planilha não contém Monitor/Base com dados para o ranking.")
-    else:
-        abas_ranking = st.tabs([f"Por {dimensao}" for dimensao in dimensoes_ranking])
-        for aba, dimensao in zip(abas_ranking, dimensoes_ranking):
-            agrupado = resumo_dimensoes[dimensao]
-            with aba:
-                coluna_absencia, coluna_presenca = st.columns(2)
-                with coluna_absencia:
-                    if agrupado["FALTA + ATESTADO"].sum() <= 0:
-                        st.info(f"Sem FALTA/ATESTADO por {dimensao.lower()} no recorte.")
-                    else:
-                        render_grafico(
-                            _figura_ranking(
-                                agrupado,
-                                dimensao,
-                                "FALTA + ATESTADO",
-                                f"FALTA + ATESTADO por {dimensao.lower()} · Top 10",
-                            ),
-                            chave=f"presenca_ranking_absencia_{normalizar_chave(dimensao)}",
-                        )
-                with coluna_presenca:
-                    render_grafico(
-                        _figura_presenca(agrupado, dimensao),
-                        chave=f"presenca_ranking_pct_{normalizar_chave(dimensao)}",
-                    )
-
-    # ── Alerta: técnicos com mais faltas e atestados ──────────────────────
-    st.subheader("Alerta · técnicos com mais faltas e atestados")
-    dimensoes_tecnico = [
-        coluna for coluna in ("Técnico", "Login", "Monitor", "Base") if coluna in recorte.columns
-    ]
-    if not dimensoes_tecnico or recorte.empty:
-        st.info("Sem dados suficientes para identificar técnicos no recorte.")
-    else:
-        alerta = _ranking_alerta(recorte, colunas_mes, dimensoes_tecnico)
-        if alerta.empty:
-            st.success("Nenhuma FALTA ou ATESTADO registrado no mês para os filtros selecionados.")
+        # ── Ranking de absenteísmo por Monitor e Base ─────────────────────────
+        st.markdown("**Ranking de absenteísmo por Monitor e Base**")
+        st.caption(
+            "Barras horizontais: maiores ocorrências de FALTA + ATESTADO e menores taxas "
+            "de presença, considerando somente os dias do mês e os filtros acima."
+        )
+        resumo_dimensoes = {
+            dimensao: _resumo_por_dimensoes(recorte, colunas_mes, [dimensao])
+            for dimensao in ("Monitor", "Base")
+            if dimensao in recorte.columns
+        }
+        dimensoes_ranking = [dimensao for dimensao, tabela in resumo_dimensoes.items() if not tabela.empty]
+        if not dimensoes_ranking:
+            st.info("A planilha não contém Monitor/Base com dados para o ranking.")
         else:
-            st.dataframe(_tabela_percentual(alerta), hide_index=True, width="stretch")
+            abas_ranking = st.tabs([f"Por {dimensao}" for dimensao in dimensoes_ranking])
+            for aba, dimensao in zip(abas_ranking, dimensoes_ranking):
+                agrupado = resumo_dimensoes[dimensao]
+                with aba:
+                    coluna_absencia, coluna_presenca = st.columns(2)
+                    with coluna_absencia:
+                        if agrupado["FALTA + ATESTADO"].sum() <= 0:
+                            st.info(f"Sem FALTA/ATESTADO por {dimensao.lower()} no recorte.")
+                        else:
+                            render_grafico(
+                                _figura_ranking(
+                                    agrupado,
+                                    dimensao,
+                                    "FALTA + ATESTADO",
+                                    f"FALTA + ATESTADO por {dimensao.lower()} · Top 10",
+                                ),
+                                chave=f"presenca_ranking_absencia_{normalizar_chave(dimensao)}",
+                            )
+                    with coluna_presenca:
+                        render_grafico(
+                            _figura_presenca(agrupado, dimensao),
+                            chave=f"presenca_ranking_pct_{normalizar_chave(dimensao)}",
+                        )
+
+    with st.expander("Técnicos com faltas e atestados", expanded=False):
+        # ── Alerta: técnicos com mais faltas e atestados ──────────────────────
+        st.subheader("Alerta · técnicos com mais faltas e atestados")
+        dimensoes_tecnico = [
+            coluna for coluna in ("Técnico", "Login", "Monitor", "Base") if coluna in recorte.columns
+        ]
+        if not dimensoes_tecnico or recorte.empty:
+            st.info("Sem dados suficientes para identificar técnicos no recorte.")
+        else:
+            alerta = _ranking_alerta(recorte, colunas_mes, dimensoes_tecnico)
+            if alerta.empty:
+                st.success("Nenhuma FALTA ou ATESTADO registrado no mês para os filtros selecionados.")
+            else:
+                st.dataframe(_tabela_percentual(alerta), hide_index=True, width="stretch")
 
     # ── Resumo por Monitor e Base (leitura densa) ─────────────────────────
     resumo_consolidado = _resumo_por_dimensoes(recorte, colunas_mes, ["Monitor", "Base"])
@@ -962,35 +964,22 @@ def _equipe_da_chamada(dados: pd.DataFrame) -> pd.DataFrame:
 
 def _configuracao_editor(
     tabela: pd.DataFrame, dias_visiveis: list[date]
-) -> tuple[dict[str, Any], list[str]]:
-    """Configuração das colunas do editor e nomes editáveis."""
+) -> dict[str, Any]:
+    """Identidade protegida e células de status que abrem o diálogo."""
     configuracao: dict[str, Any] = {
         coluna: st.column_config.TextColumn(coluna, width="medium")
         for coluna in COLUNAS_IDENTIDADE
         if coluna in tabela.columns
     }
-    if len(dias_visiveis) == 1:
-        opcoes = opcoes_status(tabela, "Status")
-        configuracao["Status"] = st.column_config.SelectboxColumn(
-            "Status",
-            options=opcoes,
-            width="medium",
-            help="Escolha uma situação. Vazio é chamada pendente; os cadastros são protegidos.",
-        )
-        return configuracao, ["Status"]
-    opcoes = [
-        opcao
-        for dia in dias_visiveis
-        for opcao in opcoes_status(tabela, dia.isoformat())
-    ]
     for dia in dias_visiveis:
-        configuracao[dia.isoformat()] = st.column_config.SelectboxColumn(
-            f"{dia:%d/%m}",
-            options=list(dict.fromkeys(opcoes)),
-            width="medium",
-            help="Vazio significa chamada pendente.",
+        coluna_status = "Status" if len(dias_visiveis) == 1 else dia.isoformat()
+        configuracao[coluna_status] = st.column_config.ButtonColumn(
+            "Status" if len(dias_visiveis) == 1 else f"{dia:%d/%m}",
+            help="Clique para escolher o status em uma janela.",
+            type="tertiary", width="medium",
+            key=f"presenca_status_{dia.isoformat()}",
         )
-    return configuracao, [dia.isoformat() for dia in dias_visiveis]
+    return configuracao
 
 
 def _fechar_chamada(equipe: pd.DataFrame, dia: date) -> None:
@@ -1055,8 +1044,71 @@ def _fechar_chamada(equipe: pd.DataFrame, dia: date) -> None:
                 st.dataframe(historico, hide_index=True, width="stretch")
 
 
+def _limpar_dialogo_status() -> None:
+    st.session_state.pop("presenca_dialogo_status", None)
+
+
+@st.dialog("Escolher status", width="small", on_dismiss=_limpar_dialogo_status)
+def _dialogo_status(original: pd.DataFrame, dia: date) -> None:
+    """Edita só a célula escolhida, preservando a conferência remota ao salvar."""
+    tabela = montar_tabela(original, [dia])
+    pessoa = original.iloc[0]
+    st.write(f"**{pessoa.get('Técnico', '')}** · {dia:%d/%m/%Y}")
+    opcoes = opcoes_status(tabela, "Status")
+    atual = tabela.iloc[0]["Status"]
+    with st.form("presenca_status_form"):
+        escolhido = st.selectbox(
+            "Status", opcoes,
+            index=opcoes.index(atual) if atual in opcoes else 0,
+            format_func=lambda valor: valor or "Não preenchido",
+            key="presenca_status_escolhido",
+        )
+        cancelar, confirmar = st.columns(2)
+        cancelado = cancelar.form_submit_button("Cancelar", width="stretch")
+        enviado = confirmar.form_submit_button("Salvar status", type="primary", width="stretch")
+    if cancelado:
+        _limpar_dialogo_status()
+        _rerun()
+        return
+    if not enviado:
+        return
+    tabela.loc[:, "Status"] = escolhido
+    try:
+        ok, motivo, remoto, quantidade = salvar(original, tabela, [dia])
+    except Exception as exc:
+        st.error(f"Não foi possível salvar o status: {exc}")
+        return
+    if not ok:
+        st.error(motivo or "A planilha não confirmou a gravação.")
+        return
+    st.session_state[CHAVE_PLANILHA] = remoto
+    st.session_state["presenca_status_sucesso"] = (
+        "Status salvo." if quantidade else "Status mantido, sem alterações."
+    )
+    _limpar_dialogo_status()
+    _rerun()
+
+
+def _processar_botoes_status(equipe: pd.DataFrame, dias: list[date]) -> None:
+    for dia in dias:
+        clique = st.session_state.get(f"presenca_status_{dia.isoformat()}")
+        if clique is None:
+            continue
+        linha = clique.row
+        if not isinstance(linha, int) or not 0 <= linha < len(equipe):
+            st.error("Não foi possível identificar o técnico selecionado.")
+            return
+        st.session_state.pop("presenca_status_escolhido", None)
+        # Snapshot da linha no clique: não trocar o alvo se o recorte mudar.
+        st.session_state["presenca_dialogo_status"] = (equipe.iloc[[linha]].copy(), dia)
+        break
+    alvo = st.session_state.get("presenca_dialogo_status")
+    if alvo is not None:
+        _dialogo_status(*alvo)
+
+
 def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
-    """Editor da chamada, com gravação célula a célula na planilha externa."""
+    """Chamada com escolha de status em diálogo e gravação na planilha externa."""
     if dados.empty:
         render_empty_state(
             tipo="filtro",
@@ -1083,16 +1135,13 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
         return
 
     resumo = _resumo_status_externo(equipe, dia_escolhido)
-    maximo = 6
-    colunas_resumo = st.columns(max(1, min(len(resumo), maximo)))
-    for posicao, (rotulo, valor) in enumerate(list(resumo.items())[:maximo]):
-        with colunas_resumo[posicao % maximo]:
-            render_metric(rotulo, valor, tema="azul" if rotulo == "Pendentes" else "cinza")
     preenchidos = len(equipe) - resumo["Pendentes"]
-    st.progress(
-        preenchidos / len(equipe),
-        text=f"Chamada de {dia_escolhido:%d/%m} · {preenchidos} de {len(equipe)} preenchidos",
+    st.caption(
+        f"{len(equipe)} técnicos · {preenchidos} preenchidos · {resumo['Pendentes']} pendentes"
     )
+    mensagem = st.session_state.pop("presenca_status_sucesso", None)
+    if mensagem:
+        st.success(mensagem)
 
     col_pendentes, col_recarregar = st.columns([1.4, 1])
     with col_pendentes:
@@ -1117,8 +1166,11 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
         return
 
     tabela = montar_tabela(equipe, dias_visiveis)
-    configuracao, editaveis = _configuracao_editor(tabela, dias_visiveis)
+    configuracao = _configuracao_editor(tabela, dias_visiveis)
     tabela_editor = tabela.copy()
+    for dia in dias_visiveis:
+        coluna_status = "Status" if len(dias_visiveis) == 1 else dia.isoformat()
+        tabela_editor[coluna_status] = tabela_editor[coluna_status].replace("", "Não preenchido")
     for dia in dias_visiveis:
         coluna_edicao = f"Editar {dia:%d/%m}"
         chave_edicao = _chave_editar_ocorrencia(dia)
@@ -1130,17 +1182,12 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
             type="tertiary",
             key=chave_edicao,
         )
-    st.caption(
-        f"{len(equipe)} técnico(s) na lista · selecione a situação na célula · "
-        "use o lápis para registrar uma ocorrência · vazio é pendência"
-    )
-    editada = st.data_editor(
+    st.caption("Clique no status para alterar · lápis para ocorrência · não preenchido é pendência")
+    st.data_editor(
         tabela_editor,
         hide_index=True,
         num_rows="fixed",
-        disabled=[
-            coluna for coluna in tabela_editor.columns if coluna not in editaveis
-        ],
+        disabled=list(COLUNAS_IDENTIDADE),
         column_config=configuracao,
         column_order=list(tabela_editor.columns),
         height=min(600, 40 + len(equipe) * 30),
@@ -1148,7 +1195,10 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
         alt="Chamada diária de presença por técnico e data",
         key=f"absenteismo_planilha_editor_{dias_visiveis[0]:%Y_%m_%d}",
     )
-    _processar_botoes_ocorrencia(equipe, dias_visiveis)
+    if not st.session_state.get(CHAVE_DIALOGO_OCORRENCIA):
+        _processar_botoes_status(equipe, dias_visiveis)
+    if not st.session_state.get("presenca_dialogo_status"):
+        _processar_botoes_ocorrencia(equipe, dias_visiveis)
     with st.expander("Exportar recorte da chamada", expanded=False):
         st.download_button(
             "Baixar chamada em Excel",
@@ -1160,25 +1210,6 @@ def renderizar_chamada_diaria(dados: pd.DataFrame, hoje: date) -> None:
     with st.expander("Concluir chamada e consultar fechamentos", expanded=False):
         _fechar_chamada(equipe, dia_escolhido)
 
-    try:
-        ok, motivo, _, quantidade = salvar(
-            equipe, editada.loc[:, tabela.columns], dias_visiveis
-        )
-    except ValueError as erro:
-        st.error(str(erro))
-        return
-    except Exception as erro:  # pragma: no cover - depende do Drive em runtime
-        st.error(f"Não foi possível salvar na planilha de presença: {erro}")
-        return
-    if not ok:
-        st.error(motivo or "A planilha não confirmou a gravação.")
-        return
-    if quantidade:
-        carregar_planilha(forcar=True)
-        st.success(
-            f"{formatar_inteiro(quantidade)} situação(ões) salva(s) na planilha "
-            "lista_de_presenca."
-        )
 
 
 # ====================================================
@@ -1452,8 +1483,7 @@ def main() -> None:
     abrir_dashboard(
         PAGINA,
         subtitulo=(
-            "Frequência da operação: painel executivo da lista de presença, chamada "
-            "do dia e registro de faltas, atestados e afastamentos."
+            "Presença diária e ocorrências da equipe."
         ),
         icone="📓",
         secoes=(),
@@ -1482,7 +1512,8 @@ def main() -> None:
             subtitulo="Gravação célula a célula na planilha lista_de_presenca.",
         ):
             renderizar_chamada_diaria(dados, hoje)
-        _render_forca_trabalho(dados)
+        with st.expander("Força de trabalho", expanded=False):
+            _render_forca_trabalho(dados)
 
     with aba_ocorrencias:
         _render_ocorrencias(dados, registros, erro_registros, hoje)
